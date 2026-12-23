@@ -1,0 +1,62 @@
+import GObject from 'gi://GObject';
+import Adw from 'gi://Adw';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import Gtk from 'gi://Gtk';
+import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
+import {schemaId} from './options.js';
+
+export default class RoundIconsPreferences extends ExtensionPreferences {
+    fillPreferencesWindow(window) {
+        const settings = this.getSettings(schemaId);
+        const page = new Adw.PreferencesPage({title: '图标外观', icon_name: 'preferences-desktop-appearance-symbolic'});
+        window.add(page);
+        window.set_search_enabled(true);
+        const group = new Adw.PreferencesGroup({title: '默认处理方式',
+            description: '保留现有圆形图标。智能模式会根据轮廓和边缘颜色选择裁切或加底。'});
+        page.add(group);
+        const keys = ['auto', 'fit', 'crop'];
+        const labels = ['智能处理', '完整放入', '居中裁圆'];
+        const mode = new Adw.ComboRow({title: '非圆形图标', model: Gtk.StringList.new(labels),
+            selected: keys.indexOf(settings.get_string('mode'))});
+        mode.connect('notify::selected', () => settings.set_string('mode', keys[mode.selected]));
+        group.add(mode);
+        const auto = new Adw.SwitchRow({title: '跟随图标主题', subtitle: '根据当前主题中常用应用的图标估算圆形直径'});
+        group.add(auto);
+        settings.bind('auto-size', auto, 'active', Gio.SettingsBindFlags.DEFAULT);
+        const size = Adw.SpinRow.new_with_range(70, 100, 1);
+        size.title = '手动直径（画布百分比）';
+        group.add(size);
+        settings.bind('diameter', size, 'value', Gio.SettingsBindFlags.DEFAULT);
+        auto.bind_property('active', size, 'sensitive', GObject.BindingFlags.SYNC_CREATE | GObject.BindingFlags.INVERT_BOOLEAN);
+
+        const apps = new Adw.PreferencesGroup({title: '单独设置应用',
+            description: '可搜索应用名称。单独设置优先于默认方式，手动裁圆可能会切掉边缘。'});
+        page.add(apps);
+        const choices = ['default', ...keys, 'keep'];
+        const model = Gtk.StringList.new(['跟随默认', ...labels, '保留原图']);
+        const rules = settings.get_value('overrides').deepUnpack();
+        const list = Gio.AppInfo.get_all().filter(a => a.should_show() && a.get_id());
+        list.sort((a, b) => Number(!!rules[b.get_id()]) - Number(!!rules[a.get_id()]) ||
+            a.get_display_name().localeCompare(b.get_display_name()));
+        for (const app of list) {
+            const id = app.get_id();
+            const row = new Adw.ComboRow({title: app.get_display_name(), use_markup: false,
+                subtitle: id, model, selected: Math.max(0, choices.indexOf(rules[id]))});
+            if (app.get_icon()) {
+                const image = Gtk.Image.new_from_gicon(app.get_icon());
+                image.pixel_size = 32;
+                row.add_prefix(image);
+            }
+            row.connect('notify::selected', () => {
+                const current = settings.get_value('overrides').deepUnpack();
+                if (row.selected === 0)
+                    delete current[id];
+                else
+                    current[id] = choices[row.selected];
+                settings.set_value('overrides', new GLib.Variant('a{ss}', current));
+            });
+            apps.add(row);
+        }
+    }
+}

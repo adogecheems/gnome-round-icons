@@ -1,0 +1,10 @@
+{
+  "uuid": "round-icons@local",
+  "name": "圆形应用图标",
+  "description": "自动匹配图标主题和显示缩放。可按应用选择智能处理、完整放入、居中裁圆或保留原图。",
+  "shell-version": [
+    "51"
+  ],
+  "version": 3,
+  "settings-schema": "org.gnome.shell.extensions.round-icons"
+}
