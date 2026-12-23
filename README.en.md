@@ -4,7 +4,7 @@
 
 Give the GNOME app grid and dock a consistent circular outline. Round Icons keeps existing circles intact. For other icons, it examines transparency and edge colors to choose a crop, extend the background, or fit the whole design inside a circle.
 
-For **GNOME Shell 51**, tested on 51.2. Works with Dash to Dock. Preferences and the desktop tool follow the system language, with Simplified Chinese and English available.
+Targets **GNOME Shell 45 through 51**. Tested on 51.2. For versions 45 through 50, the relevant source interfaces have been checked, but runtime testing is still pending. Works with Dash to Dock. Preferences and the desktop tool follow the system language, with Simplified Chinese and English available.
 
 ## Before and after
 

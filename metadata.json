@@ -3,9 +3,15 @@
   "name": "Round Icons",
   "description": "Round app icons in the grid and dock. Match your icon theme or customize individual apps.\n为应用网格和 Dock 中的图标自动匹配圆形外观，支持按应用设置。",
   "shell-version": [
+    "45",
+    "46",
+    "47",
+    "48",
+    "49",
+    "50",
     "51"
   ],
-  "version": 4,
+  "version": 5,
   "settings-schema": "org.gnome.shell.extensions.round-icons",
   "url": "https://github.com/adogecheems/gnome-round-icons",
   "gettext-domain": "gnome-round-icons"
