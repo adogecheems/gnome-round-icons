@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 export const schemaId = 'org.gnome.shell.extensions.round-icons';
 export const samples = ['org.gnome.Calculator', 'org.gnome.Settings',
     'org.gnome.clocks', 'org.gnome.Nautilus', 'org.gnome.Calendar',

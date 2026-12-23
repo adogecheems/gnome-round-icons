@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
@@ -5,7 +6,7 @@ import St from 'gi://St';
 import {Extension, InjectionManager} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {AppIcon} from 'resource:///org/gnome/shell/ui/appDisplay.js';
 import {schemaId, options, samples, themeDiameter} from './options.js';
-import {render, measure} from './render.js';
+import {render, measure, clearMask} from './render.js';
 
 export default class RoundIcons extends Extension {
     enable() {
@@ -181,6 +182,7 @@ export default class RoundIcons extends Extension {
             actor.disconnect(entry.signal);
             this._restore(actor, entry);
         }
+        clearMask();
         this._actors.clear();
         this._jobs.clear();
         this._pending = [];

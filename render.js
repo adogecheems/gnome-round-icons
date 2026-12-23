@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -176,6 +177,11 @@ export function render(original, {mode = 'auto', diameter = 0.85, size = 160,
 
 // Limit the mask cache to one size so theme changes release old buffers.
 let cachedMask = null;
+
+export function clearMask() {
+    cachedMask = null;
+}
+
 function circleMask(size, outer) {
     if (cachedMask?.size === size && cachedMask.outer === outer)
         return cachedMask.alpha;

@@ -1,0 +1,75 @@
+# Round Icons
+
+[简体中文](README.md) / **English**　 [Download](https://github.com/adogecheems/gnome-round-icons/releases/latest)　 [Report an issue](https://github.com/adogecheems/gnome-round-icons/issues)
+
+Give the GNOME app grid and dock a consistent circular outline. Round Icons keeps existing circles intact. For other icons, it examines transparency and edge colors to choose a crop, extend the background, or fit the whole design inside a circle.
+
+For **GNOME Shell 51**, tested on 51.2. Works with Dash to Dock. Preferences and the desktop tool follow the system language, with Simplified Chinese and English available.
+
+## Before and after
+
+| State | Same apps in automatic mode |
+| --- | --- |
+| Original | ![Square, rounded, transparent and badged icons before processing](docs/images/before.png) |
+| Enabled | ![Circular crops, a tool fitted inside a disc and the original Characters badge](docs/images/after.png) |
+
+From left to right, the apps are WeChat, Tencent Meeting, Cat (猫猫云), DeepSeek Harness, Animeko, WPS Diagnostic Tool and Characters. The last icon stays unchanged.
+
+## Theme gallery
+
+Each row shows the same seven apps. Changing the icon theme or display scale triggers a new sample and render. The extension leaves theme files untouched.
+
+| Icon theme | Calculator, Settings, Clocks, Files, Calendar, Text Editor, System Monitor |
+| --- | --- |
+| Tela-circle | ![Original round Tela-circle artwork](docs/images/Tela-circle.png) |
+| Adwaita | ![Round Icons with Adwaita](docs/images/Adwaita.png) |
+| Papirus | ![Round Icons with Papirus](docs/images/Papirus.png) |
+
+These previews come from the extension's renderer. Artwork varies with installed apps, theme versions and fallback icons.
+
+## Install
+
+Download `round-icons@gnome.mmoe.work.shell-extension.zip` from [GitHub Releases](https://github.com/adogecheems/gnome-round-icons/releases/latest). Run this command from the download directory.
+
+```sh
+gnome-extensions install --force round-icons@gnome.mmoe.work.shell-extension.zip
+```
+
+Sign out and back in, then enable the extension and open preferences.
+
+```sh
+gnome-extensions enable round-icons@gnome.mmoe.work
+gnome-extensions prefs round-icons@gnome.mmoe.work
+```
+
+## Fine-tune icons
+
+Search for an app in preferences to override the default. If a crop cuts off lettering, try **Fit entire icon**. Choose **Use default** to remove the override.
+
+| Mode | When to use it |
+| --- | --- |
+| Automatic | Let the outline, color and corner details guide the choice |
+| Fit entire icon | Keep text, badges and irregular shapes inside the circle |
+| Center crop | Fill the circle with a photo, accepting some loss at the edges |
+| Keep original | Skip one app |
+
+**Match icon theme** estimates the diameter from common app icons. With too few samples, it uses 85% of the canvas width. Turn it off to set a diameter from 70% to 100%. Automatic detection can misclassify complex artwork.
+
+Run `gnome-extensions disable round-icons@gnome.mmoe.work` to restore Shell icons. Before uninstalling, restore any desktop shortcuts changed by the tool below, then run `gnome-extensions uninstall round-icons@gnome.mmoe.work`.
+
+## Optional desktop shortcut tool
+
+Only the GitHub package includes this standalone tool for `.desktop` files in the desktop directory. It requires GTK 4, GJS, GVfs and a filesystem and desktop icon manager that support `metadata::custom-icon`.
+
+```sh
+tool="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/round-icons@gnome.mmoe.work/desktop.js"
+gjs -m "$tool" --preview
+```
+
+Preview makes no changes. Replace `--preview` with `--apply` to set custom icon metadata. The tool skips existing third-party custom icons and saves PNGs under `round-icons@gnome.mmoe.work/desktop/` in the user data directory. Run it again after changing themes. Disabling the extension leaves file metadata in place. Run `gjs -m "$tool" --restore` to undo the changes.
+
+## Build from source
+
+Install the GNOME Shell command-line tools, GLib tools and GNU gettext. Run `./build.sh` from the repository root or `./build.sh ego` for the GNOME Extensions package without the desktop tool. Both commands write the same output filename.
+
+Code is licensed under [GPL-2.0-or-later](COPYING). The app icons and trademarks in the previews belong to their respective owners.

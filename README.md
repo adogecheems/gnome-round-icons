@@ -1,53 +1,75 @@
-# GNOME Round Icons · 圆形应用图标
+# Round Icons | 圆形应用图标
 
-在 GNOME Shell 的应用网格和 Dock 中统一应用图标的轮廓。扩展会从当前图标主题中取样，估算圆形直径。切换主题或调整显示缩放后，会自动重新渲染。
+**简体中文** / [English](README.en.md)　 [下载最新版](https://github.com/adogecheems/gnome-round-icons/releases/latest)　 [反馈问题](https://github.com/adogecheems/gnome-round-icons/issues)
 
-支持 GNOME Shell 51，已在 51.2 测试。可搭配 Dash to Dock 使用。
+让 GNOME 应用网格和 Dock 里的图标呈现统一的圆形轮廓。扩展会保留已经是圆形的图标，根据其余图标的边缘颜色和透明区域选择裁切、延展底色或完整放入圆底。
+
+适用于 **GNOME Shell 51**，已在 51.2 测试。支持 Dash to Dock。设置界面和桌面工具会跟随系统语言显示简体中文或英文。
+
+## 转换前后
+
+| 状态 | 同一组应用，默认智能模式 |
+| --- | --- |
+| 原图 | ![转换前，方形、圆角、透明和带角标的应用图标](docs/images/before.png) |
+| 启用后 | ![转换后，方形图标裁圆，工具图案完整放入圆底，字符图标保留角标](docs/images/after.png) |
+
+从左到右依次为微信、腾讯会议、猫猫云、DeepSeek Harness、Animeko、WPS 诊断工具和字符。最后一列展示了保留原图的情况。
+
+## 不同主题下的效果
+
+每行使用相同的七个应用。切换图标主题或调整显示缩放后，扩展会重新取样并渲染，无需修改主题文件。
+
+| 图标主题 | 计算器、设置、时钟、文件、日历、文本编辑器、系统监视器 |
+| --- | --- |
+| Tela-circle | ![Tela-circle 圆形图标](docs/images/Tela-circle.png) |
+| Adwaita | ![Adwaita 图标转换效果](docs/images/Adwaita.png) |
+| Papirus | ![Papirus 图标转换效果](docs/images/Papirus.png) |
+
+以上图片由扩展的渲染代码生成。实际图案取决于本机应用、主题版本和后备图标。
 
 ## 安装
 
-从 [最新版本](https://github.com/adogecheems/gnome-round-icons/releases/latest) 下载 `round-icons@local.shell-extension.zip`，在下载目录运行
+在 [GitHub Releases](https://github.com/adogecheems/gnome-round-icons/releases/latest) 下载 `round-icons@gnome.mmoe.work.shell-extension.zip`，在下载目录执行
 
 ```sh
-gnome-extensions install --force round-icons@local.shell-extension.zip
+gnome-extensions install --force round-icons@gnome.mmoe.work.shell-extension.zip
 ```
 
-注销并重新登录，再启用扩展。
+注销并重新登录，然后启用扩展并打开设置。
 
 ```sh
-gnome-extensions enable round-icons@local
+gnome-extensions enable round-icons@gnome.mmoe.work
+gnome-extensions prefs round-icons@gnome.mmoe.work
 ```
 
-## 调整图标
+## 调整效果
 
-运行 `gnome-extensions prefs round-icons@local` 打开设置。默认保留已识别的圆形图标。关闭“跟随图标主题”后，可将圆形直径设为画布的 70% 至 100%。
+在设置页搜索应用名称，即可覆盖默认模式。若图标边缘的文字被裁掉，先试试“完整放入”。选“跟随默认”可取消单独设置。
 
 | 模式 | 适用情况 |
 | --- | --- |
-| 智能处理 | 根据透明轮廓、边缘颜色和角落细节自动选择处理方式 |
-| 完整放入 | 文字、角标或不规则图案需要留在圆内 |
-| 居中裁圆 | 照片或铺满画布的图标，可接受裁掉边角 |
-| 保留原图 | 单独跳过某个应用 |
+| 智能处理 | 根据图案轮廓、底色和边角细节自动决定处理方式 |
+| 完整放入 | 让文字、角标和不规则图案完整显示在圆内 |
+| 居中裁圆 | 让照片铺满圆形，边角可能被裁掉 |
+| 保留原图 | 对单个应用跳过处理 |
 
-可在设置中搜索应用并单独指定模式。自动识别偶尔会误判复杂图案。主题样本不足时，默认直径为画布的 85%。扩展不会修改图标主题文件。运行 `gnome-extensions disable round-icons@local` 可恢复 Shell 原有图标。
+开启“跟随图标主题”时，扩展从常用应用中估算直径。样本不足时使用画布宽度的 85%。关闭后可手动选择 70% 至 100%。自动识别可能误判复杂图案。
+
+运行 `gnome-extensions disable round-icons@gnome.mmoe.work` 可恢复 Shell 图标。需要卸载时，先还原下方工具写入的快捷方式图标，再运行 `gnome-extensions uninstall round-icons@gnome.mmoe.work`。
 
 ## 可选的桌面快捷方式工具
 
-桌面目录中的 `.desktop` 文件由桌面图标管理器显示。需要 GTK 4、GJS、GVfs 以及支持 `metadata::custom-icon` 的文件系统和管理器。先预览要转换的快捷方式。
+仅 GitHub 安装包附带这个独立工具。它处理桌面目录的 `.desktop` 文件，需要 GTK 4、GJS、GVfs 和支持 `metadata::custom-icon` 的桌面图标管理器及文件系统。
 
 ```sh
-tool="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/round-icons@local/desktop.js"
+tool="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/round-icons@gnome.mmoe.work/desktop.js"
 gjs -m "$tool" --preview
 ```
 
-用 `--apply` 替换 `--preview` 可写入自定义图标元数据，已有的第三方自定义图标会跳过。生成的 PNG 存放在用户数据目录下的 `round-icons@local/desktop/`。更换主题后需要重新执行。此工具独立于 Shell 扩展，停用扩展不会撤销元数据。卸载前可运行 `gjs -m "$tool" --restore` 还原。
+预览不会写入文件。将 `--preview` 换成 `--apply` 可应用转换，并跳过已有的第三方自定义图标。生成的 PNG 保存在用户数据目录的 `round-icons@gnome.mmoe.work/desktop/` 下。换主题后需要重新运行。停用扩展不会撤销文件元数据，运行 `gjs -m "$tool" --restore` 可还原。
 
 ## 从源码打包
 
-在仓库根目录运行以下命令，生成的 ZIP 可按上面的步骤安装。
+安装 GNOME Shell 命令行工具、GLib 工具和 GNU gettext，在仓库根目录运行 `./build.sh`。运行 `./build.sh ego` 可生成不含桌面工具的 GNOME Extensions 提交包。两条命令使用同一个输出文件名。
 
-```sh
-glib-compile-schemas --strict --dry-run schemas
-gnome-extensions pack --force --extra-source=render.js --extra-source=options.js \
-  --extra-source=desktop.js --schema=schemas/org.gnome.shell.extensions.round-icons.gschema.xml .
-```
+代码采用 [GPL-2.0-or-later](COPYING) 许可。示例中的应用图标与商标归各自权利人所有。

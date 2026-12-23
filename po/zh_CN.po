@@ -1,0 +1,77 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: Round Icons 4\n"
+"PO-Revision-Date: 2026-12-23 14:15+0000\n"
+"Last-Translator: adogecheems\n"
+"Language-Team: Simplified Chinese\n"
+"Language: zh_CN\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "Appearance"
+msgstr "图标外观"
+
+msgid "Default behavior"
+msgstr "默认处理方式"
+
+msgid "Keep round icons unchanged. Automatic mode uses the outline and edge colors to choose between cropping and adding a background."
+msgstr "保留现有圆形图标。智能模式会根据轮廓和边缘颜色选择裁切或加底。"
+
+msgid "Automatic"
+msgstr "智能处理"
+
+msgid "Fit entire icon"
+msgstr "完整放入"
+
+msgid "Center crop"
+msgstr "居中裁圆"
+
+msgid "Non-round icons"
+msgstr "非圆形图标"
+
+msgid "Match icon theme"
+msgstr "跟随图标主题"
+
+msgid "Estimate the diameter from common app icons in the current theme"
+msgstr "根据当前主题中常用应用的图标估算圆形直径"
+
+msgid "Diameter (% of canvas)"
+msgstr "手动直径（画布百分比）"
+
+msgid "Per-app settings"
+msgstr "单独设置应用"
+
+msgid "Search by app name. App settings override the default. Center cropping can cut off details near the edges."
+msgstr "可搜索应用名称。单独设置优先于默认方式，手动裁圆可能会切掉边缘。"
+
+msgid "Use default"
+msgstr "跟随默认"
+
+msgid "Keep original"
+msgstr "保留原图"
+
+msgid "Usage: gjs -m desktop.js --preview|--apply|--restore [desktop directory]"
+msgstr "用法：gjs -m desktop.js --preview|--apply|--restore [桌面目录]"
+
+msgid "Specify a desktop directory separate from your home directory."
+msgstr "请指定单独的桌面目录"
+
+msgid "Cannot read the local icon."
+msgstr "无法读取本地图标"
+
+msgid "Keeping custom icon"
+msgstr "保留自定义图标"
+
+msgid "Would convert"
+msgstr "可转换"
+
+msgid "No change"
+msgstr "保持原样"
+
+msgid "Converted"
+msgstr "已转换"
+
+msgid "Restored"
+msgstr "已还原"
