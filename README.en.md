@@ -1,83 +1,56 @@
-# Round Icons & Accent Icons
+# Round Icons
 
-[简体中文](README.md) / **English**　 [Download](https://github.com/adogecheems/gnome-round-icons/releases/latest)　 [Report an issue](https://github.com/adogecheems/gnome-round-icons/issues)
+[简体中文](README.md) / **English**　[Download](https://github.com/adogecheems/gnome-round-icons/releases/latest)　[Report an issue](https://github.com/adogecheems/gnome-round-icons/issues)
 
-Use **Round Icons** for shape, **Accent Icons** for color, or both. Each ZIP is self-contained. When both are active, the extensions load each icon once and apply color after shaping.
+Round Icons turns square and irregular app icons into circles in the GNOME app grid and dock. It matches the size of round icons in your current theme and leaves existing circles alone by default. Install this extension on its own and keep your icon theme.
 
-![Original, Round Icons only, Accent Icons only and both enabled](docs/images/split-en.png)
+![WeChat, QQ, Tencent Meeting, NetEase Cloud Music, VS Code, ChatGPT and Chrome before and after automatic rounding](docs/images/preview-en.png)
 
-| Package | What it does |
-| --- | --- |
-| Round Icons v11 | Fits, crops or extends icons into circles. Preserves existing round icons by default. |
-| [Accent Icons v1](https://github.com/adogecheems/gnome-accent-icons/releases/tag/v1) | Uses the desktop accent while preserving the icon outline. Supports per-app color exclusions. |
-
-The packages declare GNOME Shell 45–51 and were tested together on 51.2. Accent Icons requires the desktop to expose an accent color. On systems without one it leaves icons unchanged. Both have English and Simplified Chinese preferences.
-
-**Upgrading from v10** keeps the Round Icons UUID, size, mode and per-app rules. Install and enable Accent Icons to continue tinting. Its two switches start on and use separate settings. The old mix percentages are ignored. Do not run the combined v10 extension alongside Accent Icons.
-
-## Before and after
-
-| State | Same apps in automatic mode with accent tinting off |
-| --- | --- |
-| Original | ![WeChat, QQ, Tencent Meeting, NetEase Cloud Music, VS Code, ChatGPT and Chrome before processing](docs/images/before.png) |
-| Enabled | ![Four icons fill the circle, QQ and VS Code fit inside a disc, and Chrome stays unchanged](docs/images/after.png) |
-
-From left to right, the apps are WeChat, QQ, Tencent Meeting, NetEase Cloud Music, VS Code, ChatGPT and Chrome. The QQ penguin and VS Code logo fit entirely inside their circles. Chrome keeps its original round icon.
-
-## Accent Icons
-
-Choose a color in **Settings → Appearance**. One switch controls non-round icons, including those rounded by Round Icons. The other controls icons that were already round. Both have live previews when the theme provides suitable examples. Turn on **Keep original colors** for any app to opt out of coloring without changing its shape settings. Simple white marks can become colored symbols on light surfaces. Complex logos may keep their original colors.
-
-![Four themes before and after tinting](docs/images/layered-native.png)
-
-[Dark mode with a blue accent](docs/images/layered-native-dark.png)
-
-## Theme gallery
-
-Each row shows the same seven apps. Changing the icon theme or display scale triggers a new sample and render. The extension leaves theme files untouched.
-
-| Icon theme | Calculator, Settings, Clocks, Files, Calendar, Text Editor, System Monitor |
-| --- | --- |
-| Tela-circle | ![Original round Tela-circle artwork](docs/images/Tela-circle.png) |
-| Adwaita | ![Round Icons with Adwaita](docs/images/Adwaita.png) |
-| Papirus | ![Round Icons with Papirus](docs/images/Papirus.png) |
-
-These previews come from the extension's renderer. Artwork varies with installed apps, theme versions and fallback icons.
+WeChat's green background extends to the rim. The QQ penguin and VS Code logo fit entirely inside their circles. Chrome is already round, so it stays unchanged.
 
 ## Install
 
-In the folder with the ZIPs, run only the lines for the extensions you want. Build the packages locally with `./build.sh` if needed.
+[Upgrading from Round Icons v10](docs/upgrade.md#english)
+
+The extension declares support for GNOME Shell 45–51 and has been tested on 51.2. Preferences are available in English and Simplified Chinese.
+
+Download `round-icons@gnome.mmoe.work.shell-extension.zip` from [Releases](https://github.com/adogecheems/gnome-round-icons/releases/latest) and run this command in the download directory.
 
 ```sh
 gnome-extensions install --force round-icons@gnome.mmoe.work.shell-extension.zip
-gnome-extensions install --force accent-icons@gnome.mmoe.work.shell-extension.zip
 ```
 
-Sign out and back in, then enable the extensions you installed. Use the gear beside each extension in the Extensions app to open its preferences.
+Sign out and back in. Enable Round Icons in the Extensions app and click the gear to open preferences, or run these commands.
 
 ```sh
 gnome-extensions enable round-icons@gnome.mmoe.work
-gnome-extensions enable accent-icons@gnome.mmoe.work
+gnome-extensions prefs round-icons@gnome.mmoe.work
 ```
 
-## Round Icons preferences
+## Adjust shape and size
 
-Search for an app in preferences to override the default. If a crop cuts off lettering, try **Fit entire icon**. Choose **Use default** to remove the override.
+Choose a default under **Non-round icons**. If just one icon loses text or a badge, find it under **Per-app settings** and choose **Fit entire icon**. Choose **Use default** to remove that override.
 
-| Mode | When to use it |
+| Option | Effect |
 | --- | --- |
-| Automatic | Let the outline, color and corner details guide the choice |
-| Fit entire icon | Keep text, badges and irregular shapes inside the circle |
-| Center crop | Fill the circle with a photo, accepting some loss at the edges |
-| Keep original | While Round Icons is active, skip both stages for one app |
+| Automatic | Uses the outline and edge colors to decide whether to crop, extend the background or add a disc |
+| Fit entire icon | Scales the artwork to keep text, badges and irregular edges inside the circle |
+| Center crop | Fills the circle with a photo, which can cut off the corners |
+| Keep original | Skips the selected app. Available only in per-app settings |
 
-**Match icon theme** estimates the diameter from common app icons. With too few samples, it uses 85% of the canvas width. Turn it off to set a diameter from 70% to 100%. Automatic detection can misclassify complex artwork.
+**Match icon theme** estimates the diameter from common app icons. With too few samples, it uses 85% of the canvas width. Turn it off to set a diameter from 70% to 100%.
 
-Disable both extensions to restore the original Shell icons. Before uninstalling, restore any desktop shortcuts changed by the tool below, then run `gnome-extensions uninstall round-icons@gnome.mmoe.work`.
+## Three icon themes
+
+Round Icons rendered each row in automatic mode. From left to right the apps are Calculator, Settings, Clocks, Files, Calendar, Text Editor and System Monitor.
+
+![Existing circles in Tela-circle and rounded icons in Papirus and Adwaita](docs/images/themes.png)
+
+Changing the icon theme or display scale triggers a new sample. The artwork depends on your theme version and available fallback icons. Disable Round Icons to undo rounding in GNOME Shell. Theme files stay untouched.
+
+If you used the desktop tool below, restore your shortcuts before running `gnome-extensions uninstall round-icons@gnome.mmoe.work`.
 
 ## Optional desktop shortcut tool
-
-This tool handles shape only. Accent Icons operates inside GNOME Shell.
 
 Only the Round Icons GitHub package includes this standalone tool for `.desktop` files in the desktop directory. It requires GTK 4, GJS, GVfs and a filesystem and desktop icon manager that support `metadata::custom-icon`.
 
@@ -94,10 +67,10 @@ The extension measures the outline on a thumbnail capped at 80 pixels on its lon
 
 Concurrent requests share a single load. Scale and theme changes cancel pending work. An asynchronous load that takes over four seconds falls back to the original icon so the queue can continue. The cache holds up to 256 results and 12 MiB of encoded PNG data. This limit excludes visible icons and temporary decoding buffers.
 
-With GJS and GdkPixbuf installed, run `gjs -m tests/regression.js` from the repository root. The tests run without a graphical session and cover all four switch combinations, nine accent colors, small outlines, badges, gradients, translucency, cropping, eviction, timeouts, late callbacks and teardown.
+With GJS and GdkPixbuf installed, run `gjs -m tests/regression.js` from the repository root. The tests run without a graphical session and cover small outlines, badges, gradients, translucency, cropping, eviction, timeouts, late callbacks and teardown.
 
 ## Build from source
 
-Install the GNOME Shell command-line tools, GLib tools and GNU gettext. Run `./build.sh` from the repository root or `./build.sh ego` for the GNOME Extensions package without the desktop tool. Both commands produce two ZIPs in the repository root, overwriting earlier builds. Each package includes its own copy of the loading and composition modules.
+Install the GNOME Shell command-line tools, GLib tools and GNU gettext. Run `./build.sh` from the repository root or `./build.sh ego` for the GNOME Extensions package without the desktop tool. Use only `round-icons@gnome.mmoe.work.shell-extension.zip` from the repository root. The build replaces earlier archives with the same names.
 
 Code is licensed under [GPL-2.0-or-later](COPYING). The app icons and trademarks in the previews belong to their respective owners.
