@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: Round Icons 7\n"
+"Project-Id-Version: Round Icons 8\n"
 "PO-Revision-Date: 2026-12-23 14:15+0000\n"
 "Last-Translator: adogecheems\n"
 "Language-Team: Simplified Chinese\n"
@@ -16,8 +16,8 @@ msgstr "图标外观"
 msgid "Default behavior"
 msgstr "默认处理方式"
 
-msgid "Keep round icons unchanged. Automatic mode uses the outline and edge colors to choose between cropping and adding a background."
-msgstr "保留现有圆形图标。智能模式会根据轮廓和边缘颜色选择裁切或加底。"
+msgid "Automatic mode uses the outline and edge colors to choose between cropping and adding a background."
+msgstr "智能模式会根据轮廓和边缘颜色选择裁切或加底。"
 
 msgid "Automatic"
 msgstr "智能处理"
@@ -82,11 +82,20 @@ msgstr "将还原"
 msgid "Some shortcuts could not be processed."
 msgstr "部分快捷方式处理失败。"
 
-msgid "Follow system accent color"
-msgstr "跟随系统强调色"
+msgid "Use the system accent for new backgrounds"
+msgstr "新生成的圆底跟随系统强调色"
 
-msgid "Tint new circular backgrounds. Original artwork and existing backgrounds keep their colors."
-msgstr "为新生成的圆底着色。图案和原有背景保留原色。"
+msgid "Choose a tint that contrasts with the edges of the artwork."
+msgstr "根据图案边缘的明暗选择对比清晰的底色。"
 
 msgid "System accent colors are unavailable. Backgrounds use colors from each icon."
 msgstr "系统未提供强调色，圆底将沿用图标自身的配色。"
+
+msgid "Tint existing round icons"
+msgstr "已有圆形图标跟随系统强调色"
+
+msgid "Use the system accent independently of new backgrounds. Keep original overrides both switches."
+msgstr "可独立开启。单独设为“保留原图”的应用不受两个开关影响。"
+
+msgid "System accent colors are unavailable."
+msgstr "系统未提供强调色。"

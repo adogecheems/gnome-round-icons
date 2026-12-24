@@ -2,7 +2,7 @@
 
 [简体中文](README.md) / **English**　 [Download](https://github.com/adogecheems/gnome-round-icons/releases/latest)　 [Report an issue](https://github.com/adogecheems/gnome-round-icons/issues)
 
-Give the GNOME app grid and dock a consistent circular outline. Round Icons keeps existing circles intact. For other icons, it examines transparency and edge colors to choose a crop, extend the background, or fit the whole design inside a circle.
+Give the GNOME app grid and dock a consistent circular outline. Round Icons keeps the original colors of existing circles by default. For other icons, it examines transparency and edge colors to choose a crop, extend the background, or fit the whole design inside a circle.
 
 Targets **GNOME Shell 45 through 51**. Tested on 51.2. For versions 45 through 50, the relevant source interfaces have been checked, but runtime testing is still pending. Works with Dash to Dock. Preferences and the desktop tool follow the system language, with Simplified Chinese and English available.
 
@@ -17,11 +17,19 @@ From left to right, the apps are WeChat, QQ, Tencent Meeting, NetEase Cloud Musi
 
 ## Follow system accent color
 
-**Follow system accent color** is on by default where the system provides an accent. Choose a color in **Settings → Appearance**. New circular backgrounds in the app grid and dock update automatically. Their brightness adapts to the light or dark preference and the artwork. Original marks, existing circles and icons that extend their own solid or gradient backgrounds keep their colors.
+Choose a color in **Settings → Appearance**. The app grid and dock update automatically. Two independent switches in the extension preferences let you choose which icons follow the accent.
+
+**Tint existing round icons** is off by default. The extension samples just inside the rim to identify a background. When the background is consistent, it tints that area while preserving distinct marks and shading. On multicolor designs such as Chrome, it blends opposing hues more gently to keep the colors distinct. The original size, outline and transparency stay intact.
+
+![Chrome, Steam, Discord, GitHub, Spotify, Telegram and WhatsApp in their original colors and with pink, blue and green accents](docs/images/circles.png)
+
+The rows show the originals followed by pink, blue and green. If a detail becomes hard to see, choose **Keep original** for that app to bypass both switches.
+
+**Use the system accent for new backgrounds** is on by default. The extension compares candidate colors against the brightness of individual edges and takes the system light or dark preference into account. Icons that extend their own solid or gradient backgrounds keep their colors. Choose **Fit entire icon** for an individual app to give it a new background.
 
 ![QQ and VS Code with all nine GNOME accent colors](docs/images/accents.png)
 
-From left to right, the colors are blue, teal, green, yellow, orange, red, pink, purple and slate. Choose **Fit entire icon** for an individual app to give it an accent background. When the switch is off or the system has no accent setting, backgrounds use colors from the icons. The standalone desktop tool uses the current colors when it runs. Run it again with `--apply` after a color change.
+From left to right, the colors are blue, teal, green, yellow, orange, red, pink, purple and slate. Without a system accent, existing circles stay unchanged and new backgrounds use colors from the icons. Run the standalone desktop tool again with `--apply` after a color change.
 
 ## Theme gallery
 
@@ -82,7 +90,7 @@ The extension measures the outline on a thumbnail capped at 80 pixels on its lon
 
 Concurrent requests share a single load. Scale and theme changes cancel pending work. An asynchronous load that takes over four seconds falls back to the original icon so the queue can continue. The cache holds up to 256 results and 12 MiB of encoded PNG data. This limit excludes visible icons and temporary decoding buffers.
 
-With GJS and GdkPixbuf installed, run `gjs -m tests/regression.js` from the repository root. The tests run without a graphical session and cover small outlines, badges, gradients, translucency, cropping, eviction, timeouts, late callbacks and teardown.
+With GJS and GdkPixbuf installed, run `gjs -m tests/regression.js` from the repository root. The tests run without a graphical session and cover all four switch combinations, nine accent colors, small outlines, badges, gradients, translucency, cropping, eviction, timeouts, late callbacks and teardown.
 
 ## Build from source
 

@@ -2,6 +2,7 @@
 import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import {backplate, tintCircle} from './color.js';
 
 const BILINEAR = GdkPixbuf.InterpType.BILINEAR;
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
@@ -218,18 +219,7 @@ function tilePlan(a) {
     return {fit, bg};
 }
 
-// Only tint new backplates. Prefer the system brightness unless it would
-// put a dark mark on a dark plate or a light mark on a light plate.
-function backplate(mean, accent) {
-    const luma = 0.2126 * mean[0] + 0.7152 * mean[1] + 0.0722 * mean[2];
-    if (!accent)
-        return mean.map(c => Math.round((luma > 171 ? 28 : 219) + c * 0.14));
-    const dark = luma > (accent.dark ? 112 : 153);
-    const tint = accent.dark ? 0.46 : 0.34;
-    return accent.rgb.map(c => Math.round(c * tint + (dark ? 14 : 255) * (1 - tint)));
-}
-
-export function analyze(source, {mode = 'auto', force = false, accent = null} = {}) {
+export function analyze(source, {mode = 'auto', force = false, accent = null, circleAccent = null} = {}) {
     if (mode === 'keep')
         return null;
     const a = outline(source);
@@ -238,10 +228,10 @@ export function analyze(source, {mode = 'auto', force = false, accent = null} = 
     if (!force && a.n === 4 && a.half >= a.radius * 0.81 &&
         (circular(a, a.cx, a.cy) ||
          ((a.cx !== a.w / 2 || a.cy !== a.h / 2) && circular(a, a.w / 2, a.h / 2))))
-        return null;
+        return circleAccent ? {action: 'tint', outline: a} : null;
     const tile = mode === 'auto' ? tilePlan(a) : null;
     const fit = mode === 'crop' ? a.half * 0.98 : tile?.fit ?? (a.far + 0.71) / 0.91;
-    const color = backplate(a.mean, accent);
+    const color = backplate(a, tile ? null : accent);
     return {cx: a.cx, cy: a.cy, w: a.w, h: a.h, fit, color, bg: tile?.bg,
         action: tile?.bg ? 'extend' : tile || mode === 'crop' ? 'crop' : 'fit'};
 }
@@ -284,6 +274,8 @@ export function render(source, options = {}) {
     if (!Number.isInteger(size) || size < 8 || size > 512 ||
         !Number.isFinite(diameter) || diameter < 0.5 || diameter > 1)
         throw new RangeError('Invalid icon geometry');
+    if (plan.action === 'tint')
+        return encode(tintCircle(source, plan.outline, options.circleAccent));
     const {cx, cy, w, h, fit} = plan;
     const outer = size * diameter / 2, scale = outer / fit;
     const dst = canvas(plan, size, scale);
@@ -296,7 +288,11 @@ export function render(source, options = {}) {
     const mask = circleMask(size, outer);
     for (let i = 0; i < mask.length; i++)
         result[4 * i + 3] = mask[i];
-    const [, png] = rgba(result, size).save_to_bufferv('png', ['compression'], ['1']);
+    return encode(rgba(result, size));
+}
+
+function encode(image) {
+    const [, png] = image.save_to_bufferv('png', ['compression'], ['1']);
     return Gio.BytesIcon.new(new GLib.Bytes(png));
 }
 // Limit the mask cache to one size so theme changes release old buffers.

@@ -15,7 +15,7 @@ export default class RoundIconsPreferences extends ExtensionPreferences {
         window.add(page);
         window.set_search_enabled(true);
         const group = new Adw.PreferencesGroup({title: _('Default behavior'),
-            description: _('Keep round icons unchanged. Automatic mode uses the outline and edge colors to choose between cropping and adding a background.')});
+            description: _('Automatic mode uses the outline and edge colors to choose between cropping and adding a background.')});
         page.add(group);
         const keys = ['auto', 'fit', 'crop'];
         const labels = [_('Automatic'), _('Fit entire icon'), _('Center crop')];
@@ -34,9 +34,9 @@ export default class RoundIconsPreferences extends ExtensionPreferences {
 
         const available = systemColors() !== null;
         const accent = new Adw.SwitchRow({
-            title: _('Follow system accent color'),
+            title: _('Use the system accent for new backgrounds'),
             subtitle: available
-                ? _('Tint new circular backgrounds. Original artwork and existing backgrounds keep their colors.')
+                ? _('Choose a tint that contrasts with the edges of the artwork.')
                 : _('System accent colors are unavailable. Backgrounds use colors from each icon.'),
         });
         group.add(accent);
@@ -44,6 +44,18 @@ export default class RoundIconsPreferences extends ExtensionPreferences {
             settings.bind('follow-accent', accent, 'active', Gio.SettingsBindFlags.DEFAULT);
         else
             accent.sensitive = false;
+
+        const circles = new Adw.SwitchRow({
+            title: _('Tint existing round icons'),
+            subtitle: available
+                ? _('Use the system accent independently of new backgrounds. Keep original overrides both switches.')
+                : _('System accent colors are unavailable.'),
+        });
+        group.add(circles);
+        if (available)
+            settings.bind('tint-circles', circles, 'active', Gio.SettingsBindFlags.DEFAULT);
+        else
+            circles.sensitive = false;
 
         const apps = new Adw.PreferencesGroup({title: _('Per-app settings'),
             description: _('Search by app name. App settings override the default. Center cropping can cut off details near the edges.')});

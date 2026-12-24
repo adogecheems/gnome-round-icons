@@ -31,8 +31,10 @@ export const samples = ['org.gnome.Calculator', 'org.gnome.Settings',
     'org.gnome.TextEditor', 'org.gnome.SystemMonitor'];
 
 export function options(settings, system = null) {
+    const accent = readAccent(system);
     return {
-        accent: settings.get_boolean('follow-accent') ? readAccent(system) : null,
+        accent: settings.get_boolean('follow-accent') ? accent : null,
+        circleAccent: settings.get_boolean('tint-circles') ? accent : null,
         mode: settings.get_string('mode'),
         diameter: settings.get_boolean('auto-size') ? 0 : settings.get_int('diameter') / 100,
         overrides: settings.get_value('overrides').deepUnpack(),

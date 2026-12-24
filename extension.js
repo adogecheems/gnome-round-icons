@@ -17,7 +17,7 @@ export default class RoundIcons extends Extension {
         this._cache = St.TextureCache.get_default();
         this._system = systemColors();
         this._systemSignal = this._system?.connect('changed', (_settings, key) => {
-            if (this._options.accent && (key === 'accent-color' || key === 'color-scheme'))
+            if ((this._options.accent || this._options.circleAccent) && (key === 'accent-color' || key === 'color-scheme'))
                 this._refresh(false);
         });
         this._reset();
@@ -112,8 +112,8 @@ export default class RoundIcons extends Extension {
         const rule = this._options.overrides[entry.id];
         const mode = rule ?? this._options.mode;
         const force = rule === 'fit' || rule === 'crop';
-        const accent = this._options.accent;
-        const key = JSON.stringify([mode, force, entry.name, accent]);
+        const {accent, circleAccent} = this._options;
+        const key = JSON.stringify([mode, force, entry.name, accent, circleAccent]);
         if (entry.key === key)
             return;
         this._queue?.remove(entry.key, actor);
@@ -121,7 +121,7 @@ export default class RoundIcons extends Extension {
         if (mode === 'keep')
             this._apply(actor, null);
         else
-            this._queue?.add(key, {icon: entry.original, mode, force, accent}, actor);
+            this._queue?.add(key, {icon: entry.original, mode, force, accent, circleAccent}, actor);
     }
 
     _apply(actor, result) {
@@ -134,13 +134,15 @@ export default class RoundIcons extends Extension {
         // Leave icons replaced by another extension alone, also on disable.
         if (!entry || actor.gicon !== (entry.replacement ?? entry.original))
             return;
-        if (entry.replacement === result)
+        // St.Icon may keep the old object when two different BytesIcons
+        // compare equal. Keep tracking that object for refresh and restore.
+        if (entry.replacement === result || (result && entry.replacement?.equal(result)))
             return;
         entry.replacement = result;
         actor.gicon = result ?? entry.original;
     }
 
-    _load({icon, sample, mode, force, accent}, cancel, finish) {
+    _load({icon, sample, mode, force, accent, circleAccent}, cancel, finish) {
         const size = sample ? 64 : this._size;
         const info = this._theme.lookup_by_gicon(icon, size, St.IconLookupFlags.FORCE_SIZE);
         if (!info || (sample && info.is_symbolic())) {
@@ -153,7 +155,7 @@ export default class RoundIcons extends Extension {
                 if (cancel.is_cancelled())
                     return;
                 finish(sample ? measure(pixels) : render(pixels, {
-                    mode, force, size, accent,
+                    mode, force, size, accent, circleAccent,
                     diameter: this._options.diameter || themeDiameter(this._ratios),
                 }));
             } catch (error) {

@@ -5,7 +5,7 @@ import Gio from 'gi://Gio';
 import GdkPixbuf from 'gi://GdkPixbuf';
 import {analyze, render, measure, clearMask} from '../render.js';
 import {IconQueue} from '../queue.js';
-import {themeDiameter, readAccent} from '../options.js';
+import {themeDiameter, readAccent, options} from '../options.js';
 
 let checks = 0;
 function check(test, label) {
@@ -102,6 +102,57 @@ check(plates.size === 9, 'distinct accent colors');
 check(readAccent(null) === null, 'older system');
 check(readAccent(fakeSystem('unknown', 'default')) === null, 'unknown color');
 check(render(shield, {accent: null}).equal(render(shield)), 'untinted fallback');
+// The two switches must be independent even when only circles are tinted.
+const system = fakeSystem('pink', 'default');
+const circleAccent = readAccent(system);
+const native = fixture(96, 96, (x, y, r) => r > 0.9 ? empty : r < 0.32 ? white :
+    [32 + y * 20, 122 + y * 20, 203 + y * 20, r > 0.87 ? 155 : 255]);
+const before = native.get_pixels().slice();
+const originalShield = render(shield);
+for (const platesOn of [false, true]) {
+    for (const circlesOn of [false, true]) {
+        const settings = {
+            get_boolean: key => ({'follow-accent': platesOn, 'tint-circles': circlesOn, 'auto-size': false})[key],
+            get_string: () => 'auto',
+            get_int: () => 85,
+            get_value: () => ({deepUnpack: () => ({})}),
+        };
+        const config = options(settings, system);
+        check(!!render(native, config) === circlesOn, 'circle switch');
+        check(!originalShield.equal(render(shield, config)) === platesOn, 'plate switch');
+        check(originalTile.equal(render(tile, config)), 'own gradient');
+        check(!render(native, options(settings, null)), 'no system accent');
+    }
+}
+check(!render(native, {mode: 'keep', circleAccent}), 'explicit keep wins');
+check(analyze(native, {mode: 'fit', force: true, circleAccent}).action === 'fit', 'explicit fit wins');
+const tinted = decode(render(native, {circleAccent}));
+const after = tinted.get_pixels();
+const offset = (x, y) => (y * 96 + x) * 4;
+const rgbAt = (buf, x, y) => buf.slice(offset(x, y), offset(x, y) + 3);
+check(tinted.width === 96 && tinted.height === 96, 'circle size');
+check(after.every((v, i) => i % 4 !== 3 || v === before[i]), 'circle alpha');
+const unchanged = native.get_pixels();
+check(before.every((v, i) => v === unchanged[i]), 'source remains intact');
+check(rgbAt(after, 48, 48).join() === '255,255,255', 'white mark');
+check(after[offset(48, 15)] > after[offset(48, 15) + 2], 'pink field');
+check(after[offset(48, 15)] < after[offset(48, 80)], 'shading direction');
+const paper = fixture(96, 96, (x, y, r) => r > 0.9 ? empty : r < 0.3 ? ink : white);
+const paperPixels = decode(render(paper, {circleAccent})).get_pixels();
+check(rgbAt(paperPixels, 48, 48).join() === '10,30,80', 'dark mark');
+check(Math.min(...rgbAt(paperPixels, 48, 15)) > 190, 'light field');
+const split = fixture(96, 96, (x, y, r) => r > 0.9 ? empty :
+    x < 0 ? [0, 190, 35, 255] : [230, 20, 24, 255]);
+const mixed = decode(render(split, {circleAccent})).get_pixels();
+const [red, green] = rgbAt(mixed, 24, 48);
+check(red > 0 && green - red > 70, 'opposite hue retains chroma');
+check(mixed[offset(72, 48)] > mixed[offset(72, 48) + 1], 'color regions stay distinct');
+const circleColors = new Set();
+for (const name of ['blue', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 'purple', 'slate']) {
+    const icon = render(native, {circleAccent: readAccent(fakeSystem(name, 'default'))});
+    circleColors.add(rgbAt(decode(icon).get_pixels(), 48, 15).join());
+}
+check(circleColors.size === 9, 'nine circle colors');
 clearMask();
 
 function drain(condition) {

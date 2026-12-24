@@ -66,6 +66,7 @@ function convert(file) {
         throw new Error(_('Cannot read the local icon.'));
     return render(GdkPixbuf.Pixbuf.new_from_file_at_scale(source, 256, 256, true), {
         mode: rule ?? config.mode, size: 256, diameter: config.diameter, accent: config.accent,
+        circleAccent: config.circleAccent,
         force: rule === 'fit' || rule === 'crop',
     });
 }
