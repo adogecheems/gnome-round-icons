@@ -10,10 +10,10 @@ Targets **GNOME Shell 45 through 51**. Tested on 51.2. For versions 45 through 5
 
 | State | Same apps in automatic mode |
 | --- | --- |
-| Original | ![Square, rounded, transparent and badged icons before processing](docs/images/before.png) |
-| Enabled | ![Circular crops, a tool fitted inside a disc and the original Characters badge](docs/images/after.png) |
+| Original | ![WeChat, QQ, Tencent Meeting, NetEase Cloud Music, VS Code, ChatGPT and Chrome before processing](docs/images/before.png) |
+| Enabled | ![Four icons fill the circle, QQ and VS Code fit inside a disc, and Chrome stays unchanged](docs/images/after.png) |
 
-From left to right, the apps are WeChat, Tencent Meeting, Cat (猫猫云), DeepSeek Harness, Animeko, WPS Diagnostic Tool and Characters. The last icon stays unchanged.
+From left to right, the apps are WeChat, QQ, Tencent Meeting, NetEase Cloud Music, VS Code, ChatGPT and Chrome. The QQ penguin and VS Code logo fit entirely inside their circles. Chrome keeps its original round icon.
 
 ## Theme gallery
 

@@ -10,10 +10,10 @@
 
 | 状态 | 同一组应用，默认智能模式 |
 | --- | --- |
-| 原图 | ![转换前，方形、圆角、透明和带角标的应用图标](docs/images/before.png) |
-| 启用后 | ![转换后，方形图标裁圆，工具图案完整放入圆底，字符图标保留角标](docs/images/after.png) |
+| 原图 | ![转换前的微信、QQ、腾讯会议、网易云音乐、VS Code、ChatGPT 和 Chrome 图标](docs/images/before.png) |
+| 启用后 | ![转换后，微信、腾讯会议、网易云音乐和 ChatGPT 裁圆，QQ 和 VS Code 完整放进圆底，Chrome 保持原样](docs/images/after.png) |
 
-从左到右依次为微信、腾讯会议、猫猫云、DeepSeek Harness、Animeko、WPS 诊断工具和字符。最后一列展示了保留原图的情况。
+从左到右依次为微信、QQ、腾讯会议、网易云音乐、VS Code、ChatGPT 和 Chrome。QQ 的企鹅和 VS Code 的图案完整保留，Chrome 原本就是圆形，因此保持不变。
 
 ## 不同主题下的效果
 
