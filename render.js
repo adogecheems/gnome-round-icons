@@ -2,14 +2,15 @@
 import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import {backplate, tintCircle} from './color.js';
+import {recolor} from './background.js';
+import {backplate} from './color.js';
 
 const BILINEAR = GdkPixbuf.InterpType.BILINEAR;
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 
 // One bounded analysis pass. Store the silhouette in scan lines so expensive
 // radius measurements are proportional to perimeter rather than area.
-function outline(source) {
+export function outline(source) {
     const ratio = Math.min(1, 80 / Math.max(source.width, source.height));
     const src = ratio === 1 ? source : source.scale_simple(
         Math.max(1, Math.round(source.width * ratio)),
@@ -159,11 +160,39 @@ function background(a) {
     return inliers >= 0.81 * rim.length / 3 ? {base, dx, dy} : null;
 }
 
+// Check the independent outer silhouette, not just the four central strips
+// used to estimate a gradient. Distinct device frames, tabs and cast shadows
+// often look like a smooth backdrop if only sampled along those strips.
+function continuousRim(a, bg) {
+    const {data, row, n, cx, cy, radius, points} = a;
+    if (![...bg.dx, ...bg.dy].some(v => Math.abs(v) * radius > 4))
+        return true;
+    let samples = 0, matched = 0;
+    for (let j = 0; j < points.length; j += 2) {
+        const x = Math.floor(cx + (points[j] - cx) * 0.96);
+        const y = Math.floor(cy + (points[j + 1] - cy) * 0.96);
+        const i = y * row + x * n;
+        if (n === 4 && data[i + 3] < 220)
+            continue;
+        let error = 0;
+        for (let k = 0; k < 3; k++) {
+            const predicted = bg.base[k] + bg.dx[k] * (x + 0.5 - cx) + bg.dy[k] * (y + 0.5 - cy);
+            error = Math.max(error, Math.abs(data[i + k] - predicted));
+        }
+        samples++;
+        if (error <= 8)
+            matched++;
+    }
+    return samples >= 12 && matched >= samples * 0.55;
+}
+
 function tilePlan(a) {
     const {cx, cy, half, data, row, n, left, top, right, bottom} = a;
     if (half < 4 || half / a.radius < 0.86 || a.fill < 0.87 || a.peak < 235)
         return null;
     const bg = background(a);
+    if (bg && !continuousRim(a, bg))
+        return null;
     const inner2 = (0.94 * half) ** 2;
     const edge2 = (0.9 * half) ** 2;
     let holes = 0, features = 0, variation = 0, corners = 0;
@@ -207,7 +236,10 @@ function tilePlan(a) {
     }
     // Treat holes and sparse corner details conservatively. A photo has
     // frequent transitions throughout the image, not just at its corners.
-    if (holes > a.count * 0.009 || (!bg && variation < a.count * 0.55 && corners > a.count * 0.001))
+    // Sparse two-tone designs such as calendars and tabbed folders have
+    // no safe continuation beyond the border. Keep their corners intact.
+    if (holes > a.count * 0.009 || (!bg && variation < a.count * 0.55 &&
+        (corners > a.count * 0.001 || variation < a.count * 0.25)))
         return null;
     let fit = half * 0.97;
     if (bg && features >= 3) {
@@ -231,7 +263,7 @@ export function analyze(source, {mode = 'auto', force = false, accent = null, ci
         return circleAccent ? {action: 'tint', outline: a} : null;
     const tile = mode === 'auto' ? tilePlan(a) : null;
     const fit = mode === 'crop' ? a.half * 0.98 : tile?.fit ?? (a.far + 0.71) / 0.91;
-    const color = backplate(a, tile ? null : accent);
+    const color = backplate(a);
     return {cx: a.cx, cy: a.cy, w: a.w, h: a.h, fit, color, bg: tile?.bg,
         action: tile?.bg ? 'extend' : tile || mode === 'crop' ? 'crop' : 'fit'};
 }
@@ -266,6 +298,28 @@ function rgba(bytes, size) {
         GdkPixbuf.Colorspace.RGB, true, 8, size, size, size * 4);
 }
 
+// Preserve the color codes of office suites with repeated silhouettes.
+export function protectFamily(id) {
+    return /^(wps-office-|libreoffice-|org\.libreoffice\.)/i.test(id ?? '');
+}
+
+function themed(base, accent, options, layers = {}) {
+    const a = accent && outline(base);
+    if (!a)
+        return encode(base);
+    const {pic} = recolor(base, accent, options.protectFamily, layers, a);
+    const strength = accent.strength ?? 1;
+    if (pic === base || strength >= 1)
+        return encode(pic);
+    const src = base.get_pixels(), bytes = pic.get_pixels().slice();
+    for (let i = 0; i < bytes.length; i++) {
+        if (i % 4 !== 3)
+            bytes[i] = Math.round(src[i] + (bytes[i] - src[i]) * strength);
+    }
+    return encode(GdkPixbuf.Pixbuf.new_from_bytes(new GLib.Bytes(bytes),
+        GdkPixbuf.Colorspace.RGB, true, 8, base.width, base.height, base.get_rowstride()));
+}
+
 export function render(source, options = {}) {
     const plan = analyze(source, options);
     if (!plan)
@@ -275,7 +329,7 @@ export function render(source, options = {}) {
         !Number.isFinite(diameter) || diameter < 0.5 || diameter > 1)
         throw new RangeError('Invalid icon geometry');
     if (plan.action === 'tint')
-        return encode(tintCircle(source, plan.outline, options.circleAccent));
+        return themed(source, options.circleAccent, options);
     const {cx, cy, w, h, fit} = plan;
     const outer = size * diameter / 2, scale = outer / fit;
     const dst = canvas(plan, size, scale);
@@ -284,11 +338,25 @@ export function render(source, options = {}) {
     source.composite(dst, x0, y0, Math.min(size, ox + Math.round(w * scale)) - x0,
         Math.min(size, oy + Math.round(h * scale)) - y0, ox, oy,
         scale * w / source.width, scale * h / source.height, BILINEAR, 255);
+    const layers = {};
+    if (options.accent) {
+        layers.plan = plan;
+        if (plan.action === 'fit') {
+            // Capture original coverage through the very same transform.
+            // Even a white logo on a white plate retains its exact silhouette.
+            const clear = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, true, 8, size, size);
+            clear.fill(0);
+            source.composite(clear, x0, y0, Math.min(size, ox + Math.round(w * scale)) - x0,
+                Math.min(size, oy + Math.round(h * scale)) - y0, ox, oy,
+                scale * w / source.width, scale * h / source.height, BILINEAR, 255);
+            layers.ink = clear;
+        }
+    }
     const result = dst.get_pixels();
     const mask = circleMask(size, outer);
     for (let i = 0; i < mask.length; i++)
         result[4 * i + 3] = mask[i];
-    return encode(rgba(result, size));
+    return themed(rgba(result, size), options.accent, options, layers);
 }
 
 function encode(image) {

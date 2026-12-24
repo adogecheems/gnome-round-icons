@@ -94,7 +94,7 @@ for (const name of ['blue', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 
     const background = day.slice(edge, edge + 3).join();
     plates.add(background);
     check(day[edge + 3] === 255 && background !== dark.slice(edge, edge + 3).join(), 'scheme ' + name);
-    check(day.slice(center, center + 4).join() === ink.join(), 'preserve mark ' + name);
+    check(Math.abs(day[center] - day[edge]) + Math.abs(day[center+1] - day[edge+1]) > 100, 'distinct single-tone mark ' + name);
     check(originalTile.equal(render(tile, {accent})), 'preserve gradient ' + name);
     check(!render(output, {accent}), 'preserve circle ' + name);
 }
@@ -126,6 +126,7 @@ for (const platesOn of [false, true]) {
 }
 check(!render(native, {mode: 'keep', circleAccent}), 'explicit keep wins');
 check(analyze(native, {mode: 'fit', force: true, circleAccent}).action === 'fit', 'explicit fit wins');
+check(decode(render(native, {circleAccent, protectFamily: true})).get_pixels().every((v,i) => v === before[i]), 'suite keeps identity color');
 const tinted = decode(render(native, {circleAccent}));
 const after = tinted.get_pixels();
 const offset = (x, y) => (y * 96 + x) * 4;
@@ -139,13 +140,13 @@ check(after[offset(48, 15)] > after[offset(48, 15) + 2], 'pink field');
 check(after[offset(48, 15)] < after[offset(48, 80)], 'shading direction');
 const paper = fixture(96, 96, (x, y, r) => r > 0.9 ? empty : r < 0.3 ? ink : white);
 const paperPixels = decode(render(paper, {circleAccent})).get_pixels();
-check(rgbAt(paperPixels, 48, 48).join() === '10,30,80', 'dark mark');
+check(Math.max(...rgbAt(paperPixels, 48, 48)) < 140, 'dark mark');
 check(Math.min(...rgbAt(paperPixels, 48, 15)) > 190, 'light field');
 const split = fixture(96, 96, (x, y, r) => r > 0.9 ? empty :
     x < 0 ? [0, 190, 35, 255] : [230, 20, 24, 255]);
 const mixed = decode(render(split, {circleAccent})).get_pixels();
 const [red, green] = rgbAt(mixed, 24, 48);
-check(red > 0 && green - red > 70, 'opposite hue retains chroma');
+check(red === 0 && green === 190, 'opposite hue retains chroma');
 check(mixed[offset(72, 48)] > mixed[offset(72, 48) + 1], 'color regions stay distinct');
 const circleColors = new Set();
 for (const name of ['blue', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 'purple', 'slate']) {
@@ -165,8 +166,8 @@ const configAt = (background, circle) => options({
 const fullPlate = render(shield, {accent: circleAccent});
 check(render(shield, configAt(0, 100)).equal(originalShield), 'zero background strength');
 check(!render(native, configAt(100, 0)), 'zero circle strength avoids re-encoding');
-check(render(shield, configAt(100, 0)).equal(fullPlate), 'full background matches v8');
-check(render(native, configAt(0, 100)).equal(render(native, {circleAccent})), 'full circle matches v8');
+check(render(shield, configAt(100, 0)).equal(fullPlate), 'full background endpoint');
+check(render(native, configAt(0, 100)).equal(render(native, {circleAccent})), 'full circle endpoint');
 for (const src of [shield, native, split]) {
     const original = src === shield ? decode(originalShield).get_pixels() : src.get_pixels();
     const full = decode(render(src, configAt(100, 100))).get_pixels();

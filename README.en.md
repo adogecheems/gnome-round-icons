@@ -19,25 +19,17 @@ From left to right, the apps are WeChat, QQ, Tencent Meeting, NetEase Cloud Musi
 
 Choose a color in **Settings → Appearance**. The app grid and dock update automatically. Two independent switches in the extension preferences let you choose which icons follow the accent.
 
-**Tint existing round icons** is off by default. The extension samples just inside the rim to identify a background. When the background is consistent, it tints that area while preserving distinct marks and shading. On multicolor designs such as Chrome, it blends opposing hues more gently to keep the colors distinct. The original size, outline and transparency stay intact.
+**Round icons** are unchanged by default. Enable their switch to tint them. **New backgrounds** follow the accent by default. The two switches work independently. Single-color artwork can use a full tonal palette. Multicolor logos can keep their foreground while the background changes. Complex artwork may keep its original colors. WPS and LibreOffice icons have extra protection for their identifying colors.
 
-![Chrome, Steam, Discord, GitHub, Spotify, Telegram and WhatsApp in their original colors and with pink, blue and green accents](docs/images/circles.png)
+![Four themes before and after tinting](docs/images/layered-native.png)
 
-The rows show the originals followed by pink, blue and green. If a detail becomes hard to see, choose **Keep original** for that app to bypass both switches.
-
-**Use the system accent for new backgrounds** is on by default. The extension compares candidate colors against the brightness of individual edges and takes the system light or dark preference into account. Icons that extend their own solid or gradient backgrounds keep their colors. Choose **Fit entire icon** for an individual app to give it a new background.
-
-![QQ and VS Code with all nine GNOME accent colors](docs/images/accents.png)
-
-From left to right, the colors are blue, teal, green, yellow, orange, red, pink, purple and slate. Without a system accent, existing circles stay unchanged and new backgrounds use colors from the icons. Run the standalone desktop tool again with `--apply` after a color change.
+[Dark mode with a blue accent](docs/images/layered-native-dark.png)
 
 ### Adjust tint strength
 
 Turn on the corresponding switch, then drag **Background tint strength** or **Round icon tint strength**. Each slider adjusts in 1% steps and remembers its value when the switch is off. A live example appears beside each slider when suitable icons are available in the theme.
 
-![Discord, Chrome and VS Code at five strengths with a pink accent](docs/images/strength.png)
-
-The columns show **0%, 25%, 50%, 75% and 100%**. The top two rows show existing round icons. The last row shows a new background. At 0%, the icon or background keeps its original colors. The default of 100% reproduces the adaptive tint from v8, including its protection for foreground details and multicolor designs. Try 50% to retain more of the original brand colors.
+0% restores the original colors. 100% applies the complete adaptive result. Try 50% for a softer effect.
 
 ## Theme gallery
 

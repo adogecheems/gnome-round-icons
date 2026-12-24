@@ -7,7 +7,7 @@ import Gtk from 'gi://Gtk?version=4.0';
 import Gdk from 'gi://Gdk?version=4.0';
 import GdkPixbuf from 'gi://GdkPixbuf';
 import {schemaId, options, samples, themeDiameter, systemColors} from './options.js';
-import {render, measure} from './render.js';
+import {protectFamily, render, measure} from './render.js';
 
 const domain = 'gnome-round-icons';
 const root = Gio.File.new_for_uri(import.meta.url).get_parent();
@@ -66,7 +66,7 @@ function convert(file) {
         throw new Error(_('Cannot read the local icon.'));
     return render(GdkPixbuf.Pixbuf.new_from_file_at_scale(source, 256, 256, true), {
         mode: rule ?? config.mode, size: 256, diameter: config.diameter, accent: config.accent,
-        circleAccent: config.circleAccent,
+        protectFamily: protectFamily(file.get_basename()), circleAccent: config.circleAccent,
         force: rule === 'fit' || rule === 'crop',
     });
 }

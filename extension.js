@@ -6,7 +6,7 @@ import St from 'gi://St';
 import {Extension, InjectionManager} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {AppIcon} from 'resource:///org/gnome/shell/ui/appDisplay.js';
 import {schemaId, options, samples, themeDiameter, systemColors} from './options.js';
-import {render, measure, clearMask} from './render.js';
+import {protectFamily, render, measure, clearMask} from './render.js';
 import {IconQueue} from './queue.js';
 
 export default class RoundIcons extends Extension {
@@ -113,7 +113,8 @@ export default class RoundIcons extends Extension {
         const mode = rule ?? this._options.mode;
         const force = rule === 'fit' || rule === 'crop';
         const {accent, circleAccent} = this._options;
-        const key = JSON.stringify([mode, force, entry.name, accent, circleAccent]);
+        const family = protectFamily(entry.id);
+        const key = JSON.stringify([family, mode, force, entry.name, accent, circleAccent]);
         if (entry.key === key)
             return;
         this._queue?.remove(entry.key, actor);
@@ -121,7 +122,7 @@ export default class RoundIcons extends Extension {
         if (mode === 'keep')
             this._apply(actor, null);
         else
-            this._queue?.add(key, {icon: entry.original, mode, force, accent, circleAccent}, actor);
+            this._queue?.add(key, {icon: entry.original, family, mode, force, accent, circleAccent}, actor);
     }
 
     _apply(actor, result) {
@@ -142,7 +143,7 @@ export default class RoundIcons extends Extension {
         actor.gicon = result ?? entry.original;
     }
 
-    _load({icon, sample, mode, force, accent, circleAccent}, cancel, finish) {
+    _load({icon, family, sample, mode, force, accent, circleAccent}, cancel, finish) {
         const size = sample ? 64 : this._size;
         const info = this._theme.lookup_by_gicon(icon, size, St.IconLookupFlags.FORCE_SIZE);
         if (!info || (sample && info.is_symbolic())) {
@@ -155,7 +156,7 @@ export default class RoundIcons extends Extension {
                 if (cancel.is_cancelled())
                     return;
                 finish(sample ? measure(pixels) : render(pixels, {
-                    mode, force, size, accent, circleAccent,
+                    protectFamily: family, mode, force, size, accent, circleAccent,
                     diameter: this._options.diameter || themeDiameter(this._ratios),
                 }));
             } catch (error) {
