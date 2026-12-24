@@ -5,7 +5,7 @@ import Gio from 'gi://Gio';
 import GdkPixbuf from 'gi://GdkPixbuf';
 import {analyze, render, measure, clearMask} from '../render.js';
 import {IconQueue} from '../queue.js';
-import {themeDiameter} from '../options.js';
+import {themeDiameter, readAccent} from '../options.js';
 
 let checks = 0;
 function check(test, label) {
@@ -77,6 +77,31 @@ for (const source of [tile, shield, fixture(128, 64, () => ink), fixture(64, 128
         }
     }
 }
+// Fake settings keep these tests independent of the user's desktop.
+const plates = new Set();
+const fakeSystem = (color, scheme) => ({
+    settings_schema: {has_key: key => key === 'color-scheme'},
+    get_string: key => key === 'accent-color' ? color : scheme,
+});
+const originalTile = render(tile);
+for (const name of ['blue', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 'purple', 'slate']) {
+    const accent = readAccent(fakeSystem(name, 'default'));
+    const night = readAccent(fakeSystem(name, 'prefer-dark'));
+    const day = decode(render(shield, {accent})).get_pixels();
+    const dark = decode(render(shield, {accent: night})).get_pixels();
+    const edge = (22 * 160 + 80) * 4;
+    const center = (80 * 160 + 80) * 4;
+    const background = day.slice(edge, edge + 3).join();
+    plates.add(background);
+    check(day[edge + 3] === 255 && background !== dark.slice(edge, edge + 3).join(), 'scheme ' + name);
+    check(day.slice(center, center + 4).join() === ink.join(), 'preserve mark ' + name);
+    check(originalTile.equal(render(tile, {accent})), 'preserve gradient ' + name);
+    check(!render(output, {accent}), 'preserve circle ' + name);
+}
+check(plates.size === 9, 'distinct accent colors');
+check(readAccent(null) === null, 'older system');
+check(readAccent(fakeSystem('unknown', 'default')) === null, 'unknown color');
+check(render(shield, {accent: null}).equal(render(shield)), 'untinted fallback');
 clearMask();
 
 function drain(condition) {

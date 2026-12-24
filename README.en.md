@@ -8,12 +8,20 @@ Targets **GNOME Shell 45 through 51**. Tested on 51.2. For versions 45 through 5
 
 ## Before and after
 
-| State | Same apps in automatic mode |
+| State | Same apps in automatic mode with accent tinting off |
 | --- | --- |
 | Original | ![WeChat, QQ, Tencent Meeting, NetEase Cloud Music, VS Code, ChatGPT and Chrome before processing](docs/images/before.png) |
 | Enabled | ![Four icons fill the circle, QQ and VS Code fit inside a disc, and Chrome stays unchanged](docs/images/after.png) |
 
 From left to right, the apps are WeChat, QQ, Tencent Meeting, NetEase Cloud Music, VS Code, ChatGPT and Chrome. The QQ penguin and VS Code logo fit entirely inside their circles. Chrome keeps its original round icon.
+
+## Follow system accent color
+
+**Follow system accent color** is on by default where the system provides an accent. Choose a color in **Settings → Appearance**. New circular backgrounds in the app grid and dock update automatically. Their brightness adapts to the light or dark preference and the artwork. Original marks, existing circles and icons that extend their own solid or gradient backgrounds keep their colors.
+
+![QQ and VS Code with all nine GNOME accent colors](docs/images/accents.png)
+
+From left to right, the colors are blue, teal, green, yellow, orange, red, pink, purple and slate. Choose **Fit entire icon** for an individual app to give it an accent background. When the switch is off or the system has no accent setting, backgrounds use colors from the icons. The standalone desktop tool uses the current colors when it runs. Run it again with `--apply` after a color change.
 
 ## Theme gallery
 
@@ -70,7 +78,7 @@ Preview makes no changes. Replace `--preview` with `--apply` to set custom icon 
 
 ## Rendering and reliability
 
-Version 6 measures the outline on a thumbnail capped at 80 pixels on its longest side and composites from the original resolution. For smooth backgrounds, it estimates the gradient from the edges and continues it across the circle. Busy artwork may still benefit from **Fit entire icon**.
+The extension measures the outline on a thumbnail capped at 80 pixels on its longest side and composites from the original resolution. For smooth backgrounds, it estimates the gradient from the edges and continues it across the circle. Busy artwork may still benefit from **Fit entire icon**.
 
 Concurrent requests share a single load. Scale and theme changes cancel pending work. An asynchronous load that takes over four seconds falls back to the original icon so the queue can continue. The cache holds up to 256 results and 12 MiB of encoded PNG data. This limit excludes visible icons and temporary decoding buffers.
 

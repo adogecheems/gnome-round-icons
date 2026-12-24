@@ -218,7 +218,18 @@ function tilePlan(a) {
     return {fit, bg};
 }
 
-export function analyze(source, {mode = 'auto', force = false} = {}) {
+// Only tint new backplates. Prefer the system brightness unless it would
+// put a dark mark on a dark plate or a light mark on a light plate.
+function backplate(mean, accent) {
+    const luma = 0.2126 * mean[0] + 0.7152 * mean[1] + 0.0722 * mean[2];
+    if (!accent)
+        return mean.map(c => Math.round((luma > 171 ? 28 : 219) + c * 0.14));
+    const dark = luma > (accent.dark ? 112 : 153);
+    const tint = accent.dark ? 0.46 : 0.34;
+    return accent.rgb.map(c => Math.round(c * tint + (dark ? 14 : 255) * (1 - tint)));
+}
+
+export function analyze(source, {mode = 'auto', force = false, accent = null} = {}) {
     if (mode === 'keep')
         return null;
     const a = outline(source);
@@ -230,9 +241,7 @@ export function analyze(source, {mode = 'auto', force = false} = {}) {
         return null;
     const tile = mode === 'auto' ? tilePlan(a) : null;
     const fit = mode === 'crop' ? a.half * 0.98 : tile?.fit ?? (a.far + 0.71) / 0.91;
-    const [r, g, b] = a.mean;
-    const light = 0.2126 * r + 0.7152 * g + 0.0722 * b > 171;
-    const color = a.mean.map(c => Math.round((light ? 28 : 219) + c * 0.14));
+    const color = backplate(a.mean, accent);
     return {cx: a.cx, cy: a.cy, w: a.w, h: a.h, fit, color, bg: tile?.bg,
         action: tile?.bg ? 'extend' : tile || mode === 'crop' ? 'crop' : 'fit'};
 }

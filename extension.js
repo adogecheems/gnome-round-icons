@@ -5,7 +5,7 @@ import Shell from 'gi://Shell';
 import St from 'gi://St';
 import {Extension, InjectionManager} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {AppIcon} from 'resource:///org/gnome/shell/ui/appDisplay.js';
-import {schemaId, options, samples, themeDiameter} from './options.js';
+import {schemaId, options, samples, themeDiameter, systemColors} from './options.js';
 import {render, measure, clearMask} from './render.js';
 import {IconQueue} from './queue.js';
 
@@ -15,6 +15,11 @@ export default class RoundIcons extends Extension {
         this._settings = this.getSettings(schemaId);
         this._context = St.ThemeContext.get_for_stage(global.stage);
         this._cache = St.TextureCache.get_default();
+        this._system = systemColors();
+        this._systemSignal = this._system?.connect('changed', (_settings, key) => {
+            if (this._options.accent && (key === 'accent-color' || key === 'color-scheme'))
+                this._refresh(false);
+        });
         this._reset();
         this._scaleSignal = this._context.connect('notify::scale-factor', () => this._refresh(true));
         this._signal = this._cache.connect('icon-theme-changed', () => this._refresh(true));
@@ -72,7 +77,7 @@ export default class RoundIcons extends Extension {
             GLib.Source.remove(this._timer);
         this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 90, () => {
             this._timer = 0;
-            const next = options(this._settings);
+            const next = options(this._settings, this._system);
             if (!this._queue || next.diameter !== this._options.diameter) {
                 this._reset();
             } else {
@@ -87,7 +92,7 @@ export default class RoundIcons extends Extension {
     _reset() {
         this._queue?.dispose();
         this._theme = St.IconTheme.new();
-        this._options = options(this._settings);
+        this._options = options(this._settings, this._system);
         this._size = Math.min(384, Math.max(160, 128 * this._context.scale_factor));
         this._ratios = [];
         this._queue = new IconQueue(this._load.bind(this), this._apply.bind(this));
@@ -107,7 +112,8 @@ export default class RoundIcons extends Extension {
         const rule = this._options.overrides[entry.id];
         const mode = rule ?? this._options.mode;
         const force = rule === 'fit' || rule === 'crop';
-        const key = JSON.stringify([mode, force, entry.name]);
+        const accent = this._options.accent;
+        const key = JSON.stringify([mode, force, entry.name, accent]);
         if (entry.key === key)
             return;
         this._queue?.remove(entry.key, actor);
@@ -115,7 +121,7 @@ export default class RoundIcons extends Extension {
         if (mode === 'keep')
             this._apply(actor, null);
         else
-            this._queue?.add(key, {icon: entry.original, mode, force}, actor);
+            this._queue?.add(key, {icon: entry.original, mode, force, accent}, actor);
     }
 
     _apply(actor, result) {
@@ -134,7 +140,7 @@ export default class RoundIcons extends Extension {
         actor.gicon = result ?? entry.original;
     }
 
-    _load({icon, sample, mode, force}, cancel, finish) {
+    _load({icon, sample, mode, force, accent}, cancel, finish) {
         const size = sample ? 64 : this._size;
         const info = this._theme.lookup_by_gicon(icon, size, St.IconLookupFlags.FORCE_SIZE);
         if (!info || (sample && info.is_symbolic())) {
@@ -147,7 +153,7 @@ export default class RoundIcons extends Extension {
                 if (cancel.is_cancelled())
                     return;
                 finish(sample ? measure(pixels) : render(pixels, {
-                    mode, force, size,
+                    mode, force, size, accent,
                     diameter: this._options.diameter || themeDiameter(this._ratios),
                 }));
             } catch (error) {
@@ -161,6 +167,10 @@ export default class RoundIcons extends Extension {
 
     disable() {
         this._hooks.clear();
+        if (this._systemSignal)
+            this._system.disconnect(this._systemSignal);
+        this._system = null;
+        this._systemSignal = 0;
         this._settings.disconnect(this._settingsSignal);
         this._context.disconnect(this._scaleSignal);
         this._cache.disconnect(this._signal);

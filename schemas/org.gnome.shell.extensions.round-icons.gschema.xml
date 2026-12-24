@@ -4,6 +4,7 @@
       <choices><choice value="auto"/><choice value="fit"/><choice value="crop"/></choices>
       <default>'auto'</default>
     </key>
+    <key name="follow-accent" type="b"><default>true</default></key>
     <key name="auto-size" type="b"><default>true</default></key>
     <key name="diameter" type="i"><range min="70" max="100"/><default>85</default></key>
     <key name="overrides" type="a{ss}"><default>{}</default></key>

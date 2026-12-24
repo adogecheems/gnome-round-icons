@@ -5,7 +5,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
-import {schemaId} from './options.js';
+import {schemaId, systemColors} from './options.js';
 
 export default class RoundIconsPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
@@ -31,6 +31,19 @@ export default class RoundIconsPreferences extends ExtensionPreferences {
         group.add(size);
         settings.bind('diameter', size, 'value', Gio.SettingsBindFlags.DEFAULT);
         auto.bind_property('active', size, 'sensitive', GObject.BindingFlags.SYNC_CREATE | GObject.BindingFlags.INVERT_BOOLEAN);
+
+        const available = systemColors() !== null;
+        const accent = new Adw.SwitchRow({
+            title: _('Follow system accent color'),
+            subtitle: available
+                ? _('Tint new circular backgrounds. Original artwork and existing backgrounds keep their colors.')
+                : _('System accent colors are unavailable. Backgrounds use colors from each icon.'),
+        });
+        group.add(accent);
+        if (available)
+            settings.bind('follow-accent', accent, 'active', Gio.SettingsBindFlags.DEFAULT);
+        else
+            accent.sensitive = false;
 
         const apps = new Adw.PreferencesGroup({title: _('Per-app settings'),
             description: _('Search by app name. App settings override the default. Center cropping can cut off details near the edges.')});

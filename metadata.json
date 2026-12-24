@@ -11,7 +11,7 @@
     "50",
     "51"
   ],
-  "version": 6,
+  "version": 7,
   "settings-schema": "org.gnome.shell.extensions.round-icons",
   "url": "https://github.com/adogecheems/gnome-round-icons",
   "gettext-domain": "gnome-round-icons"

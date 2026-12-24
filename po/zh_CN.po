@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: Round Icons 6\n"
+"Project-Id-Version: Round Icons 7\n"
 "PO-Revision-Date: 2026-12-23 14:15+0000\n"
 "Last-Translator: adogecheems\n"
 "Language-Team: Simplified Chinese\n"
@@ -81,3 +81,12 @@ msgstr "将还原"
 
 msgid "Some shortcuts could not be processed."
 msgstr "部分快捷方式处理失败。"
+
+msgid "Follow system accent color"
+msgstr "跟随系统强调色"
+
+msgid "Tint new circular backgrounds. Original artwork and existing backgrounds keep their colors."
+msgstr "为新生成的圆底着色。图案和原有背景保留原色。"
+
+msgid "System accent colors are unavailable. Backgrounds use colors from each icon."
+msgstr "系统未提供强调色，圆底将沿用图标自身的配色。"
