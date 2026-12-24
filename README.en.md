@@ -27,7 +27,13 @@ gnome-extensions enable round-icons@gnome.mmoe.work
 gnome-extensions prefs round-icons@gnome.mmoe.work
 ```
 
+## Where it works
+
+Round Icons can round app icons in the grid, folder previews, dock, application search, window previews and switchers, including icons being dragged. GNOME controls the layout and animations. Symbolic icons and encoded images supplied by other software stay untouched. Third-party interfaces that draw their own icons may behave differently.
+
 ## Adjust shape and size
+
+Preferences show a live preview using common applications from your current theme. It updates when you adjust the diameter, change the mode or set a rule for a previewed app.
 
 Choose a default under **Non-round icons**. If just one icon loses text or a badge, find it under **Per-app settings** and choose **Fit entire icon**. Choose **Use default** to remove that override.
 
@@ -65,9 +71,24 @@ Preview makes no changes. Replace `--preview` with `--apply` to set custom icon 
 
 The extension measures the outline on a thumbnail capped at 80 pixels on its longest side and composites from the original resolution. For smooth backgrounds, it estimates the gradient from the edges and continues it across the circle. Busy artwork may still benefit from **Fit entire icon**.
 
-Concurrent requests share a single load. Scale and theme changes cancel pending work. An asynchronous load that takes over four seconds falls back to the original icon so the queue can continue. The cache holds up to 256 results and 12 MiB of encoded PNG data. This limit excludes visible icons and temporary decoding buffers.
+Matching requests share a task, with up to two loads in progress. PNG encoding runs in the background. Theme or scale changes cancel obsolete work. A task that exceeds four seconds falls back to the original icon. The extension detects changes to app artwork and restores the latest source when disabled.
 
-With GJS and GdkPixbuf installed, run `gjs -m tests/regression.js` from the repository root. The tests run without a graphical session and cover small outlines, badges, gradients, translucency, cropping, eviction, timeouts, late callbacks and teardown.
+- **Memory** holds up to 256 results and 12 MiB of encoded PNG data. A separate cache of up to 128 decoded sources and 16 MiB of pixels allows reuse across modes and diameters.
+- **Disk** holds rendered icons, markers for unchanged icons and diameter samples for theme artwork and system icon directories. After sign-in, the extension checks artwork content, size, mode, diameter and algorithm version. It watches both theme symlinks and their targets. Ordinary local files stay in memory.
+- **To clear the cache**, disable the extension and remove `~/.cache/round-icons@gnome.mmoe.work/`. This directory respects `XDG_CACHE_HOME`. It holds up to 512 entries and 24 MiB of file contents. The desktop tool stores its output separately. Use that tool to restore shortcuts.
+
+## Tests
+
+Run the following from the repository root. The first five suites require GJS and GdkPixbuf. The last test runs the package in a private headless GNOME Shell with Bash, D-Bus and unzip. It checks grid sizing, drag animations, source updates, rule changes and cleanup on disable.
+
+```sh
+gjs -m tests/regression.js
+gjs -m tests/render-edge.js
+gjs -m tests/queue.js
+gjs -m tests/cache.js
+gjs -m tests/sources.js
+tests/shell/run.sh
+```
 
 ## Build from source
 

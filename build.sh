@@ -11,5 +11,5 @@ glib-compile-schemas --strict --dry-run schemas
 msgfmt --check -o /dev/null po/zh_CN.po
 gnome-extensions pack --force --extra-source=COPYING --extra-source=options.js \
     --extra-source=render.js --extra-source=color.js --extra-source=outline.js \
-    --extra-source=queue.js --schema=schemas/org.gnome.shell.extensions.round-icons.gschema.xml \
+    --extra-source=queue.js --extra-source=cache.js --extra-source=sources.js --schema=schemas/org.gnome.shell.extensions.round-icons.gschema.xml \
     --podir=po --gettext-domain=gnome-round-icons "$@" .

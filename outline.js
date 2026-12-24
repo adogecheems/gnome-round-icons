@@ -19,8 +19,12 @@ export function outline(source) {
     let peak = 255;
     if (n === 4) {
         peak = 0;
-        for (let i = 3; i < data.length && peak < 255; i += 4)
-            peak = Math.max(peak, data[i]);
+        // Rows may contain padding or pixels outside a sub-pixbuf.
+        // Only the selected image can define its opacity threshold.
+        for (let y = 0; y < h && peak < 255; y++) {
+            for (let i = y * row + 3, end = y * row + w * n; i < end; i += n)
+                peak = Math.max(peak, data[i]);
+        }
     }
     if (peak < 16)
         return null;
@@ -112,9 +116,24 @@ function circular(a, cx, cy) {
     return gaps <= 2 && inward <= 1 && outliers <= bins / 4;
 }
 
+// Small circles may not touch every angular bin. Test whether one radius
+// separates every scanline endpoint from the next pixel outside its rim.
+function pixelCircle({radius, half, far, cx, cy, points}) {
+    if (radius !== half || radius < 2 || points.length !== 16 * radius)
+        return false;
+    for (let i = 0; i < points.length; i += 2) {
+        const x = points[i] - cx, y = points[i + 1] - cy;
+        const direction = i % 4 === 0 ? -1 : 1;
+        const next = i < points.length / 2 ? x : y;
+        if (x * x + y * y + 2 * next * direction + 1 <= far * far + 1e-8)
+            return false;
+    }
+    return true;
+}
+
 export function isRound(a) {
-    return a.n === 4 && a.half >= a.radius * 0.81 &&
-        (circular(a, a.cx, a.cy) ||
+    return a.n === 4 && a.fill < 1 && a.half >= a.radius * 0.81 &&
+        ((a.radius < 14 && pixelCircle(a)) || circular(a, a.cx, a.cy) ||
          ((a.cx !== a.w / 2 || a.cy !== a.h / 2) && circular(a, a.w / 2, a.h / 2)));
 }
 

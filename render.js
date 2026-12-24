@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import GdkPixbuf from 'gi://GdkPixbuf';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import {outline, isRound, encode} from './outline.js';
 import {backplate} from './color.js';
@@ -188,7 +189,7 @@ function rgba(bytes, size) {
         GdkPixbuf.Colorspace.RGB, true, 8, size, size, size * 4);
 }
 
-export function render(source, options = {}) {
+function compose(source, options = {}) {
     const plan = analyze(source, options);
     if (!plan)
         return null;
@@ -201,14 +202,50 @@ export function render(source, options = {}) {
     const dst = canvas(plan, size, scale);
     const ox = Math.round(size / 2 - cx * scale), oy = Math.round(size / 2 - cy * scale);
     const x0 = Math.max(0, ox), y0 = Math.max(0, oy);
-    source.composite(dst, x0, y0, Math.min(size, ox + Math.round(w * scale)) - x0,
-        Math.min(size, oy + Math.round(h * scale)) - y0, ox, oy,
-        scale * w / source.width, scale * h / source.height, BILINEAR, 255);
+    // An extremely narrow mark can otherwise round down to zero pixels.
+    const width = Math.max(1, w * scale), height = Math.max(1, h * scale);
+    source.composite(dst, x0, y0, Math.min(size, ox + Math.round(width)) - x0,
+        Math.min(size, oy + Math.round(height)) - y0, ox, oy,
+        width / source.width, height / source.height, BILINEAR, 255);
     const result = dst.get_pixels();
     const mask = circleMask(size, outer);
     for (let i = 0; i < mask.length; i++)
         result[4 * i + 3] = mask[i];
-    return encode(rgba(result, size));
+    return rgba(result, size);
+}
+
+export function render(source, options) {
+    const image = compose(source, options);
+    return image ? encode(image) : null;
+}
+
+// Keep PNG compression off the Shell thread. A cancelled encoder must
+// never update an icon or populate the cache for a superseded request.
+export function renderAsync(source, options, cancel, finish) {
+    if (cancel.is_cancelled())
+        return;
+    const image = compose(source, options);
+    if (!image) {
+        finish(null);
+        return;
+    }
+    const stream = Gio.MemoryOutputStream.new_resizable();
+    image.save_to_streamv_async(stream, 'png', ['compression'], ['1'], cancel, (_image, task) => {
+        let icon;
+        try {
+            GdkPixbuf.Pixbuf.save_to_stream_finish(task);
+            stream.close(null);
+            icon = Gio.BytesIcon.new(stream.steal_as_bytes());
+        } catch (error) {
+            if (!cancel.is_cancelled()) {
+                console.debug(`Round Icons: ${error.message}`);
+                finish(null, false);
+            }
+            return;
+        }
+        if (!cancel.is_cancelled())
+            finish(icon);
+    });
 }
 
 // Limit the mask cache to one size so theme changes release old buffers.
@@ -222,11 +259,15 @@ function circleMask(size, outer) {
     if (cachedMask?.size === size && cachedMask.outer === outer)
         return cachedMask.alpha;
     const alpha = new Uint8Array(size * size);
-    for (let y = 0; y < size; y++) {
-        for (let x = 0; x < size; x++) {
+    const half = Math.ceil(size / 2);
+    for (let y = 0; y < half; y++) {
+        const start = y * size;
+        for (let x = 0; x < half; x++) {
             const d = Math.hypot(x + 0.5 - size / 2, y + 0.5 - size / 2);
-            alpha[y * size + x] = Math.round(255 * Math.max(0, Math.min(1, outer + 0.5 - d)));
+            const value = Math.round(255 * clamp(outer + 0.5 - d, 0, 1));
+            alpha[start + x] = alpha[start + size - 1 - x] = value;
         }
+        alpha.copyWithin((size - 1 - y) * size, start, start + size);
     }
     cachedMask = {size, outer, alpha};
     return alpha;

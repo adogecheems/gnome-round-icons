@@ -19,9 +19,15 @@ const [mode, directory] = ARGV;
 if (!['--apply', '--restore', '--preview'].includes(mode))
     throw new Error(_('Usage: gjs -m desktop.js --preview|--apply|--restore [desktop directory]'));
 const path = directory ?? GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DESKTOP);
-if (!path || path === GLib.get_home_dir())
+if (!path)
     throw new Error(_('Specify a desktop directory separate from your home directory.'));
 const folder = Gio.File.new_for_path(path);
+const directoryId = file => file.query_info('id::file', Gio.FileQueryInfoFlags.NONE, null)
+    .get_attribute_string('id::file');
+const home = Gio.File.new_for_path(GLib.get_home_dir());
+const homeId = directoryId(home);
+if (folder.equal(home) || (homeId && directoryId(folder) === homeId))
+    throw new Error(_('Specify a desktop directory separate from your home directory.'));
 const dest = Gio.File.new_for_path(GLib.build_filenamev([
     GLib.get_user_data_dir(), 'round-icons@gnome.mmoe.work', 'desktop']));
 const attr = 'metadata::custom-icon';
@@ -88,7 +94,14 @@ function process(info) {
         const data = icon.get_bytes().get_data();
         const hash = GLib.compute_checksum_for_data(GLib.ChecksumType.SHA256, data);
         const target = dest.get_child(hash + '.png');
-        if (current?.equal(target) && target.query_exists(null)) {
+        // Check the file as well as the metadata before declaring a hit.
+        // A truncated PNG must be repaired even if its URI hasn't changed.
+        const stat = target.query_exists(null) && target.query_info('standard::size,standard::type',
+            Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, null);
+        const ready = stat && stat.get_file_type() === Gio.FileType.REGULAR &&
+            stat.get_size() === data.length &&
+            icon.get_bytes().equal(new GLib.Bytes(GLib.file_get_contents(target.get_path())[1]));
+        if (current?.equal(target) && ready) {
             print(_('No change'), name);
             return;
         }
@@ -96,8 +109,10 @@ function process(info) {
             print(_('Would convert'), name);
             return;
         }
-        GLib.mkdir_with_parents(dest.get_path(), 0o700);
-        GLib.file_set_contents(target.get_path(), data);
+        if (!ready) {
+            GLib.mkdir_with_parents(dest.get_path(), 0o700);
+            GLib.file_set_contents(target.get_path(), data);
+        }
         file.set_attribute_string(attr, target.get_uri(), Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, null);
         print(_('Converted'), name);
     } else if (mode === '--preview') {

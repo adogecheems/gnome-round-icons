@@ -5,10 +5,15 @@ export const samples = ['org.gnome.Calculator', 'org.gnome.Settings',
     'org.gnome.TextEditor', 'org.gnome.SystemMonitor'];
 
 export function options(settings) {
+    const overrides = settings.get_value('overrides').deepUnpack();
+    for (const [id, rule] of Object.entries(overrides)) {
+        if (!['auto', 'fit', 'crop', 'keep'].includes(rule))
+            delete overrides[id];
+    }
     return {
         mode: settings.get_string('mode'),
         diameter: settings.get_boolean('auto-size') ? 0 : settings.get_int('diameter') / 100,
-        overrides: settings.get_value('overrides').deepUnpack(),
+        overrides,
     };
 }
 
