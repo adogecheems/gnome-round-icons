@@ -153,6 +153,36 @@ for (const name of ['blue', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 
     circleColors.add(rgbAt(decode(icon).get_pixels(), 48, 15).join());
 }
 check(circleColors.size === 9, 'nine circle colors');
+
+// Strength is independent for each target. Test the actual pixels as well
+// as both endpoints so reducing tint cannot affect coverage or geometry.
+const configAt = (background, circle) => options({
+    get_boolean: key => key === 'follow-accent' || key === 'tint-circles',
+    get_string: () => 'auto',
+    get_int: key => ({diameter: 85, 'background-strength': background, 'circle-strength': circle})[key],
+    get_value: () => ({deepUnpack: () => ({})}),
+}, system);
+const fullPlate = render(shield, {accent: circleAccent});
+check(render(shield, configAt(0, 100)).equal(originalShield), 'zero background strength');
+check(!render(native, configAt(100, 0)), 'zero circle strength avoids re-encoding');
+check(render(shield, configAt(100, 0)).equal(fullPlate), 'full background matches v8');
+check(render(native, configAt(0, 100)).equal(render(native, {circleAccent})), 'full circle matches v8');
+for (const src of [shield, native, split]) {
+    const original = src === shield ? decode(originalShield).get_pixels() : src.get_pixels();
+    const full = decode(render(src, configAt(100, 100))).get_pixels();
+    for (const pct of [1, 25, 50, 75, 99]) {
+        const config = src === shield ? configAt(pct, 100 - pct) : configAt(100 - pct, pct);
+        const part = decode(render(src, config)).get_pixels();
+        // New plates round the background to 8 bits before GdkPixbuf
+        // composites antialiased edges, introducing one more rounding step.
+        const tolerance = src === shield ? 1.5 : 1;
+        check(part.length === original.length && part.every((value, i) =>
+            i % 4 === 3 ? value === original[i] :
+                Math.abs(value - (original[i] + (full[i] - original[i]) * pct / 100)) <= tolerance),
+            'interpolate tint ' + pct);
+        check(!render(src, {...config, mode: 'keep'}), 'keep at partial strength');
+    }
+}
 clearMask();
 
 function drain(condition) {

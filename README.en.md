@@ -31,6 +31,14 @@ The rows show the originals followed by pink, blue and green. If a detail become
 
 From left to right, the colors are blue, teal, green, yellow, orange, red, pink, purple and slate. Without a system accent, existing circles stay unchanged and new backgrounds use colors from the icons. Run the standalone desktop tool again with `--apply` after a color change.
 
+### Adjust tint strength
+
+Turn on the corresponding switch, then drag **Background tint strength** or **Round icon tint strength**. Each slider adjusts in 1% steps and remembers its value when the switch is off. A live example appears beside each slider when suitable icons are available in the theme.
+
+![Discord, Chrome and VS Code at five strengths with a pink accent](docs/images/strength.png)
+
+The columns show **0%, 25%, 50%, 75% and 100%**. The top two rows show existing round icons. The last row shows a new background. At 0%, the icon or background keeps its original colors. The default of 100% reproduces the adaptive tint from v8, including its protection for foreground details and multicolor designs. Try 50% to retain more of the original brand colors.
+
 ## Theme gallery
 
 Each row shows the same seven apps. Changing the icon theme or display scale triggers a new sample and render. The extension leaves theme files untouched.

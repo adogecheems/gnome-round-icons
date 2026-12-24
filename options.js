@@ -30,11 +30,19 @@ export const samples = ['org.gnome.Calculator', 'org.gnome.Settings',
     'org.gnome.clocks', 'org.gnome.Nautilus', 'org.gnome.Calendar',
     'org.gnome.TextEditor', 'org.gnome.SystemMonitor'];
 
+// A zero-strength tint is the same as disabling it. In particular this
+// keeps native icons as their original GIcons without re-encoding them.
+export function accentAt(accent, percent) {
+    return accent && percent > 0 ? {...accent, strength: Math.min(100, percent) / 100} : null;
+}
+
 export function options(settings, system = null) {
     const accent = readAccent(system);
     return {
-        accent: settings.get_boolean('follow-accent') ? accent : null,
-        circleAccent: settings.get_boolean('tint-circles') ? accent : null,
+        accent: settings.get_boolean('follow-accent')
+            ? accentAt(accent, settings.get_int('background-strength')) : null,
+        circleAccent: settings.get_boolean('tint-circles')
+            ? accentAt(accent, settings.get_int('circle-strength')) : null,
         mode: settings.get_string('mode'),
         diameter: settings.get_boolean('auto-size') ? 0 : settings.get_int('diameter') / 100,
         overrides: settings.get_value('overrides').deepUnpack(),

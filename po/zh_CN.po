@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: Round Icons 8\n"
+"Project-Id-Version: Round Icons 9\n"
 "PO-Revision-Date: 2026-12-23 14:15+0000\n"
 "Last-Translator: adogecheems\n"
 "Language-Team: Simplified Chinese\n"
@@ -99,3 +99,12 @@ msgstr "可独立开启。单独设为“保留原图”的应用不受两个开
 
 msgid "System accent colors are unavailable."
 msgstr "系统未提供强调色。"
+
+msgid "Background tint strength"
+msgstr "新圆底混合强度"
+
+msgid "Round icon tint strength"
+msgstr "已有圆形图标混合强度"
+
+msgid "0% uses the original colors. 100% applies the full adaptive tint."
+msgstr "0% 恢复原配色，100% 应用完整的智能配色。"

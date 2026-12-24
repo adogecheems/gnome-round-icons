@@ -13,11 +13,11 @@ const luminance = (r, g, b) => 0.2126 * linear[r] + 0.7152 * linear[g] + 0.0722 
 // Select the plate against the distribution of edge brightness, not just
 // an average color. Penalize colors that hide even a small part of a logo.
 export function backplate(a, accent) {
-    if (!accent) {
-        const [r, g, b] = a.mean;
-        const light = 0.2126 * r + 0.7152 * g + 0.0722 * b > 171;
-        return a.mean.map(c => Math.round((light ? 28 : 219) + c * 0.14));
-    }
+    const [r, g, b] = a.mean;
+    const light = 0.2126 * r + 0.7152 * g + 0.0722 * b > 171;
+    const base = a.mean.map(c => Math.round((light ? 28 : 219) + c * 0.14));
+    if (!accent)
+        return base;
     const {points, data, row, n} = a;
     const edges = [];
     for (let i = 0; i < points.length; i += 2) {
@@ -42,7 +42,10 @@ export function backplate(a, accent) {
             }
         }
     }
-    return best;
+    // Choose the adaptive endpoint once so the slider never switches
+    // between light and dark candidates as its value changes.
+    const strength = accent.strength ?? 1;
+    return base.map((c, i) => Math.round(c + (best[i] - c) * strength));
 }
 
 // Estimate the outer field from an annulus. A badge or a highlight may
@@ -125,6 +128,7 @@ function ramp(accent, model) {
 // Keep the original canvas, alpha and exact pixel positions, including any
 // artwork that extends beyond the circle. Never mutate the source pixbuf.
 export function tintCircle(src, a, accent) {
+    const amount = accent.strength ?? 1;
     const model = field(a);
     const table = ramp(accent, model);
     const bytes = src.get_pixels().slice();
@@ -152,6 +156,7 @@ export function tintCircle(src, a, accent) {
                 const strength = 0.58 + clamp(alignment / 90000, -0.29, 0);
                 mix = strength * Math.min(1, level / 38, (255 - level) / 38);
             }
+            mix *= amount;
             if (!mix)
                 continue;
             const j = 3 * level;
