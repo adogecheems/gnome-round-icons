@@ -3,21 +3,10 @@
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import GdkPixbuf from 'gi://GdkPixbuf';
-import {analyze, round, clearMask} from '../render.js';
+import {analyze, render, clearMask} from '../render.js';
 import {measure} from '../outline.js';
-import {compose} from '../pipeline.js';
-import {tint} from '../accent/tint.js';
 import {IconQueue} from '../queue.js';
-import {themeDiameter, options as shapeOptions} from '../options.js';
-import {readAccent, options as paintOptions} from '../accent/options.js';
-
-function render(source, config = {}) {
-    return compose(source, config, round, tint);
-}
-
-function options(settings, system) {
-    return {...shapeOptions(settings), ...paintOptions(settings, system)};
-}
+import {themeDiameter, options} from '../options.js';
 
 let checks = 0;
 function check(test, label) {
@@ -89,126 +78,14 @@ for (const source of [tile, shield, fixture(128, 64, () => ink), fixture(64, 128
         }
     }
 }
-// Fake settings keep these tests independent of the user's desktop.
-const plates = new Set();
-const fakeSystem = (color, scheme) => ({
-    settings_schema: {has_key: key => key === 'color-scheme'},
-    get_string: key => key === 'accent-color' ? color : scheme,
-});
-const originalTile = render(tile);
-for (const name of ['blue', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 'purple', 'slate']) {
-    const accent = readAccent(fakeSystem(name, 'default'));
-    const night = readAccent(fakeSystem(name, 'prefer-dark'));
-    const day = decode(render(shield, {accent})).get_pixels();
-    const dark = decode(render(shield, {accent: night})).get_pixels();
-    const edge = (22 * 160 + 80) * 4;
-    const center = (80 * 160 + 80) * 4;
-    const background = day.slice(edge, edge + 3).join();
-    plates.add(background);
-    check(day[edge + 3] === 255 && background !== dark.slice(edge, edge + 3).join(), 'scheme ' + name);
-    check(Math.abs(day[center] - day[edge]) + Math.abs(day[center+1] - day[edge+1]) > 100, 'distinct single-tone mark ' + name);
-    check(originalTile.equal(render(tile, {accent})), 'preserve gradient ' + name);
-    check(!render(output, {accent}), 'preserve circle ' + name);
-}
-check(plates.size === 9, 'distinct accent colors');
-check(readAccent(null) === null, 'older system');
-check(readAccent(fakeSystem('unknown', 'default')) === null, 'unknown color');
-check(render(shield, {accent: null}).equal(render(shield)), 'untinted fallback');
-// The two switches must be independent even when only circles are tinted.
-const system = fakeSystem('pink', 'default');
-const circleAccent = readAccent(system);
-const native = fixture(96, 96, (x, y, r) => r > 0.9 ? empty : r < 0.32 ? white :
-    [32 + y * 20, 122 + y * 20, 203 + y * 20, r > 0.87 ? 155 : 255]);
-const before = native.get_pixels().slice();
-const originalShield = render(shield);
-for (const platesOn of [false, true]) {
-    for (const circlesOn of [false, true]) {
-        const settings = {
-            get_boolean: key => ({'follow-accent': platesOn, 'tint-circles': circlesOn, 'auto-size': false})[key],
-            get_string: () => 'auto',
-            get_int: () => 85,
-            get_strv: () => [], get_value: () => ({deepUnpack: () => ({})}),
-        };
-        const config = options(settings, system);
-        check(!!render(native, config) === circlesOn, 'circle switch');
-        check(!originalShield.equal(render(shield, config)) === platesOn, 'plate switch');
-        check(originalTile.equal(render(tile, config)), 'own gradient');
-        check(!render(native, options(settings, null)), 'no system accent');
-    }
-}
-check(!render(native, {mode: 'keep', circleAccent}), 'explicit keep wins');
-check(analyze(native, {mode: 'fit', force: true, circleAccent}).action === 'fit', 'explicit fit wins');
-check(!render(native, {circleAccent, protectFamily: true}), 'suite keeps original icon');
-const tinted = decode(render(native, {circleAccent}));
-const after = tinted.get_pixels();
-const offset = (x, y) => (y * 96 + x) * 4;
-const rgbAt = (buf, x, y) => buf.slice(offset(x, y), offset(x, y) + 3);
-check(tinted.width === 96 && tinted.height === 96, 'circle size');
-check(after.every((v, i) => i % 4 !== 3 || v === before[i]), 'circle alpha');
-const unchanged = native.get_pixels();
-check(before.every((v, i) => v === unchanged[i]), 'source remains intact');
-check(rgbAt(after, 48, 48).join() === '255,255,255', 'white mark');
-check(after[offset(48, 15)] > after[offset(48, 15) + 2], 'pink field');
-check(after[offset(48, 15)] < after[offset(48, 80)], 'shading direction');
-const paper = fixture(96, 96, (x, y, r) => r > 0.9 ? empty : r < 0.3 ? ink : white);
-const paperPixels = decode(render(paper, {circleAccent})).get_pixels();
-check(Math.max(...rgbAt(paperPixels, 48, 48)) < 140, 'dark mark');
-check(Math.min(...rgbAt(paperPixels, 48, 15)) > 190, 'light field');
-const split = fixture(96, 96, (x, y, r) => r > 0.9 ? empty :
-    x < 0 ? [0, 190, 35, 255] : [230, 20, 24, 255]);
-const splitIcon = render(split, {circleAccent});
-const mixed = (splitIcon ? decode(splitIcon) : split).get_pixels();
-const [red, green] = rgbAt(mixed, 24, 48);
-check(red === 0 && green === 190, 'opposite hue retains chroma');
-check(mixed[offset(72, 48)] > mixed[offset(72, 48) + 1], 'color regions stay distinct');
-const circleColors = new Set();
-for (const name of ['blue', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 'purple', 'slate']) {
-    const icon = render(native, {circleAccent: readAccent(fakeSystem(name, 'default'))});
-    circleColors.add(rgbAt(decode(icon).get_pixels(), 48, 15).join());
-}
-check(circleColors.size === 9, 'nine circle colors');
-
-// Old saved percentages must not affect either independent switch.
-const switches = options({
-    get_boolean: key => key !== 'auto-size',
+const rules = options({
     get_string: () => 'auto',
-    get_int: key => {
-        if (key !== 'diameter')
-            throw new Error('Unexpected numeric preference ' + key);
-        return 85;
-    },
-    get_strv: () => [], get_value: () => ({deepUnpack: () => ({})}),
-}, system);
-check(render(native, switches).equal(render(native, {circleAccent})), 'circle palette');
-check(render(shield, switches).equal(render(shield, {accent: circleAccent})), 'plate palette');
-// A white symbol over a uniform dark plate should become an accent
-// glyph on a light plate. The edge must stay visible for every hue.
-const glyph = fixture(96, 96, (x, y, r) =>
-    r > .9 ? empty : r < .38 ? white : [42, 42, 42, 255]);
-const level = ([r,g,b]) => .2126 * r + .7152 * g + .0722 * b;
-for (const color of ['blue', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 'purple', 'slate']) {
-    for (const scheme of ['default', 'prefer-dark']) {
-        const tint = readAccent(fakeSystem(color, scheme));
-        const result = decode(render(glyph, {circleAccent: tint})).get_pixels();
-        const surface = level(rgbAt(result, 48, 15));
-        const symbol = level(rgbAt(result, 48, 48));
-        check(surface > 210 && surface - symbol > 90, 'light plate with legible mark ' + color);
-        check(result[offset(0, 0) + 3] === 0, 'no opaque corners ' + color);
-    }
-}
-// Both stages must be useful independently and in combination.
-const both = {accent: circleAccent, circleAccent};
-const sharp = fixture(73, 55, (x, y) => Math.abs(x) > .8 && y < 0 ? empty : ink);
-const solo = decode(compose(sharp, both, null, tint));
-check(solo.width === 73 && solo.height === 55, 'paint only preserves dimensions');
-const sharpPixels = sharp.get_pixels();
-check(solo.get_pixels().every((v, i) => i % 4 !== 3 || v === sharpPixels[i]), 'paint only keeps alpha');
-check(!compose(native, {accent: circleAccent}, null, tint), 'paint only respects circle toggle');
-check(!compose(sharp, {circleAccent}, null, tint), 'paint only respects non-round toggle');
-check(!compose(native, both, round, null), 'shape only leaves circles unchanged');
-check(compose(sharp, both, round, null).equal(render(sharp)), 'shape alone ignores accent');
-check(!compose(sharp, both, round, tint).equal(render(sharp)), 'two stages');
-check(!compose(sharp, {...both, mode: 'keep'}, round, tint), 'per-app keep');
+    get_boolean: key => key === 'auto-size',
+    get_value: () => ({deepUnpack: () => ({'test.desktop': 'keep'})}),
+});
+check(rules.diameter === 0 && rules.overrides['test.desktop'] === 'keep', 'per-app rule');
+check(!render(shield, {mode: rules.overrides['test.desktop']}), 'skip this app');
+check(!render(output, {mode: 'auto'}), 'preserve existing circles');
 clearMask();
 
 function drain(condition) {

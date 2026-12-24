@@ -10,7 +10,7 @@
 
 ## 安装
 
-[从 Round Icons v10 升级](docs/upgrade.md)
+[从旧版升级](docs/upgrade.md)
 
 扩展声明兼容 GNOME Shell 45 至 51，已在 51.2 实测。设置页支持简体中文和英文。
 

@@ -1,7 +1,7 @@
 {
   "uuid": "round-icons@gnome.mmoe.work",
   "name": "Round Icons",
-  "description": "Round app icons in the grid and dock. Match your icon theme or customize individual apps.\n为应用网格和 Dock 中的图标自动匹配圆形外观，支持按应用设置。",
+  "description": "Turn square and irregular app icons into circles in the GNOME app grid and dock. Round Icons matches the size of round icons in your theme and leaves existing circles unchanged by default. For each app, you can fit the entire design inside a circle, crop the center, or keep the original icon.\n\n将 GNOME 应用网格和 Dock 中的方形、不规则图标变成圆形。自动匹配当前主题中圆形图标的大小，默认保留已有的圆形图标。可为单个应用选择完整放入、居中裁圆或保留原图。",
   "shell-version": [
     "45",
     "46",
@@ -11,7 +11,7 @@
     "50",
     "51"
   ],
-  "version": 11,
+  "version": 12,
   "settings-schema": "org.gnome.shell.extensions.round-icons",
   "url": "https://github.com/adogecheems/gnome-round-icons",
   "gettext-domain": "gnome-round-icons"

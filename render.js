@@ -189,11 +189,6 @@ function rgba(bytes, size) {
 }
 
 export function render(source, options = {}) {
-    const result = round(source, options);
-    return result ? encode(result.pic) : null;
-}
-
-export function round(source, options = {}, capture = false) {
     const plan = analyze(source, options);
     if (!plan)
         return null;
@@ -209,25 +204,11 @@ export function round(source, options = {}, capture = false) {
     source.composite(dst, x0, y0, Math.min(size, ox + Math.round(w * scale)) - x0,
         Math.min(size, oy + Math.round(h * scale)) - y0, ox, oy,
         scale * w / source.width, scale * h / source.height, BILINEAR, 255);
-    const layers = {};
-    if (capture) {
-        layers.plan = plan;
-        if (plan.action === 'fit') {
-            // Capture original coverage through the very same transform.
-            // Even a white logo on a white plate retains its exact silhouette.
-            const clear = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, true, 8, size, size);
-            clear.fill(0);
-            source.composite(clear, x0, y0, Math.min(size, ox + Math.round(w * scale)) - x0,
-                Math.min(size, oy + Math.round(h * scale)) - y0, ox, oy,
-                scale * w / source.width, scale * h / source.height, BILINEAR, 255);
-            layers.ink = clear;
-        }
-    }
     const result = dst.get_pixels();
     const mask = circleMask(size, outer);
     for (let i = 0; i < mask.length; i++)
         result[4 * i + 3] = mask[i];
-    return {pic: rgba(result, size), layers};
+    return encode(rgba(result, size));
 }
 
 // Limit the mask cache to one size so theme changes release old buffers.

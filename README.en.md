@@ -10,7 +10,7 @@ WeChat's green background extends to the rim. The QQ penguin and VS Code logo fi
 
 ## Install
 
-[Upgrading from Round Icons v10](docs/upgrade.md#english)
+[Upgrading from an earlier version](docs/upgrade.md#english)
 
 The extension declares support for GNOME Shell 45–51 and has been tested on 51.2. Preferences are available in English and Simplified Chinese.
 

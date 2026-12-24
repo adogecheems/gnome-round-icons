@@ -1,7 +1,0 @@
-<schemalist>
-  <schema id="org.gnome.shell.extensions.accent-icons" path="/org/gnome/shell/extensions/accent-icons/">
-    <key name="follow-accent" type="b"><default>true</default></key>
-    <key name="tint-circles" type="b"><default>true</default></key>
-    <key name="excluded" type="as"><default>[]</default></key>
-  </schema>
-</schemalist>
