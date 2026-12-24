@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Neutral base for untinted icons and the zero end of the strength slider.
+// Neutral base for untinted icons.
 export function backplate(a) {
     const [r, g, b] = a.mean;
     const light = 0.2126 * r + 0.7152 * g + 0.0722 * b > 171;

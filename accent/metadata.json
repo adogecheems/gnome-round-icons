@@ -1,0 +1,18 @@
+{
+  "uuid": "accent-icons@gnome.mmoe.work",
+  "name": "Accent Icons",
+  "description": "Apply the system accent to app icons without changing their shapes. Works independently or with Round Icons.\n让应用图标跟随系统强调色，保留图标轮廓。可单独启用或搭配 Round Icons。",
+  "shell-version": [
+    "45",
+    "46",
+    "47",
+    "48",
+    "49",
+    "50",
+    "51"
+  ],
+  "version": 1,
+  "settings-schema": "org.gnome.shell.extensions.accent-icons",
+  "url": "https://github.com/adogecheems/gnome-accent-icons",
+  "gettext-domain": "gnome-accent-icons"
+}

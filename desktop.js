@@ -6,8 +6,9 @@ import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
 import Gdk from 'gi://Gdk?version=4.0';
 import GdkPixbuf from 'gi://GdkPixbuf';
-import {schemaId, options, samples, themeDiameter, systemColors} from './options.js';
-import {protectFamily, render, measure} from './render.js';
+import {schemaId, options, samples, themeDiameter} from './options.js';
+import {measure} from './outline.js';
+import {render} from './render.js';
 
 const domain = 'gnome-round-icons';
 const root = Gio.File.new_for_uri(import.meta.url).get_parent();
@@ -37,7 +38,7 @@ if (mode !== '--restore') {
     const schemas = root.get_child('schemas');
     const source = Gio.SettingsSchemaSource.new_from_directory(schemas.get_path(),
         Gio.SettingsSchemaSource.get_default(), false);
-    config = options(new Gio.Settings({settings_schema: source.lookup(schemaId, false)}), systemColors());
+    config = options(new Gio.Settings({settings_schema: source.lookup(schemaId, false)}));
     if (!config.diameter) {
         const ratios = [];
         for (const name of samples) {
@@ -65,8 +66,7 @@ function convert(file) {
     if (!source || !GLib.file_test(source, GLib.FileTest.IS_REGULAR))
         throw new Error(_('Cannot read the local icon.'));
     return render(GdkPixbuf.Pixbuf.new_from_file_at_scale(source, 256, 256, true), {
-        mode: rule ?? config.mode, size: 256, diameter: config.diameter, accent: config.accent,
-        protectFamily: protectFamily(file.get_basename()), circleAccent: config.circleAccent,
+        mode: rule ?? config.mode, size: 256, diameter: config.diameter,
         force: rule === 'fit' || rule === 'crop',
     });
 }

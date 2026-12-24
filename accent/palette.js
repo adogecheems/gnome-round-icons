@@ -31,47 +31,86 @@ export function signature(a) {
         if(here>local){local=here;index=i;}
     }
     const mid=ring.length?Uint8Array.from(ring).sort()[ring.length>>1]:128;
+    const flat = ring.filter(value => Math.abs(value - mid) <= 6).length / Math.max(1, ring.length);
     let variations=0;
     for(let i=0;i<256;i++)if(brightness[i]>count*.001)variations++;
-    return {colors:colors.size,hues:sat/count,other:(sat-local)/count,direction:index*15,mid,rim:rim/Math.max(1,ring.length),light:light/count,dark:dark/count,variations};
+    return {flat,colors:colors.size,hues:sat/count,other:(sat-local)/count,direction:index*15,mid,rim:rim/Math.max(1,ring.length),light:light/count,dark:dark/count,variations};
 }
 
-// Generate a single-hue tonal palette. Neutral highlights stay white;
-// highlights, shades and antialiasing never carry the original hue through.
-function buildRamp(accent,s) {
-    const [r,g,b]=accent.rgb;
-    const min=Math.min(r,g,b),max=Math.max(r,g,b);
-    const channels=accent.rgb.map(c=>(c-min)/(max-min||1));
-    const saturation=clamp((max-min)/105,.34,1);
-    const pale=s.mid>195&&s.rim<.38;
-    const night=s.mid<90&&s.rim<.4;
-    const onDark=s.dark>.05&&s.light<.04&&s.mid>145;
-    // Correct for differences in perceived brightness across accent hues.
-    const axis=(54*channels[0]+183*channels[1]+19*channels[2])/256;
-    const adjustment=clamp((axis-.26)*48,-8,30);
-    const mid=pale?234:night?60:onDark?183:s.mid<88?86:clamp(118+(s.mid-128)*.48,96,130);
-    const control=clamp(mid-(accent.dark?6:0)-(pale||night||onDark?0:adjustment),30,242);
-    const center=clamp(s.mid,24,238);
-    const nodes=[[0,40,5],[40,77,16],[85,137,24],[123,193,45],[157,226,81],[191,250,147],[222,255,203],[240,255,231],[255,255,255]];
-    const table=new Uint8ClampedArray(768);
-    let j=1;
-    for(let i=0;i<256;i++) {
-        let v=i<center?i*control/center:control+(i-center)*(255-control)/(255-center);
-        if(night&&s.hues<.02)v=0.87*v+5;
-        if(pale&&s.light>.65)v=Math.max(0,v-(255-v)*.12);
-        // Boost the separation of subtle lines over light paper.
-        if(pale&&s.light>.55&&s.mid>220)v-=clamp((230-v)*.75,0,22)*Math.min(1,v/155);
-        if(pale&&v>60&&v<230)v-=Math.max(0,adjustment)*Math.sin(Math.PI*(v-60)/170);
-        // If white belongs to the outer plate, make the plate part of
-        // the theme. Reserve pure white for isolated ink on darker fields.
-        if(pale&&s.mid>244)v-=clamp((v-195)/60,0,1)*(accent.dark?33:23);
-        while(j<nodes.length-1&&v>nodes[j][0])j++;
-        const [start,h0,l0]=nodes[j-1],[end,h1,l1]=nodes[j],f=(v-start)/(end-start);
-        const high=h0+(h1-h0)*f,low=l0+(l1-l0)*f;
-        for(let k=0;k<3;k++)table[i*3+k]=v+saturation*(low+(high-low)*channels[k]-v);
+// Keep the darkest contours close to graphite. Use the full hue for
+// middle tones, then taper chroma to white without recoloring highlights.
+export function tones(accent) {
+    const lo = Math.min(...accent.rgb);
+    const span = Math.max(...accent.rgb) - lo;
+    const axis = accent.rgb.map(c => (c - lo) / (span || 1));
+    const vivid = clamp(span / 112, 0.34, 1);
+    const weight = (54 * axis[0] + 183 * axis[1] + 19 * axis[2]) / 256;
+    const bias = (weight - 0.25) * vivid;
+    const color = (hi, low, correction = 1) => axis.map(t => {
+        const chroma = (hi - low) * vivid;
+        const neutral = (hi + low) / 2;
+        return clamp(Math.round(neutral + chroma * (t - 0.5) -
+            bias * chroma * correction), 0, 255);
+    });
+    return {
+        edge: [48, 55, 71],
+        carbon: [39, 44, 57],
+        glyph: color(206, 46, .83),
+        ink: color(176, 37, .74),
+        accent: color(228, 74, .76),
+        soft: color(252, 149, .52),
+        mist: color(255, 205, .26),
+        paper: color(255, accent.dark ? 227 : 239, .1),
+        white: [255, 255, 255],
+    };
+}
+
+function buildRamp(accent, s) {
+    const t = tones(accent);
+    // An isolated bright glyph on a flat plate can exchange foreground
+    // and background. Preserve the plate on detailed artwork and gradients.
+    const simple = s.flat > .77 && s.mid < 181 && s.light > .09 &&
+        s.light < .48 && s.other < .004 && s.colors < 50 &&
+        (s.hues + s.light > .9 || s.dark + s.light > .87);
+    const fine = s.flat > .83 && s.mid < 92 && s.hues < .1 &&
+        s.light < .02 && s.variations < 30;
+    const reverse = simple || fine;
+    const pale = s.mid > 192 && s.rim < .38;
+    const dark = s.mid < 92 && s.rim < .4;
+    const center = clamp(s.mid, 24, 238);
+    // A mid-grey plate often surrounds white paper. Reserve pure white
+    // for that paper instead of washing out both sides of the boundary.
+    const control = pale ? (s.mid < 220 ? 208 : 237)
+        : dark ? 48 : clamp(130 + (s.mid - 128) * .36, 115, 145);
+    const nodes = reverse
+        ? [[0, t.white], [center, t.paper], [255, s.hues < .01 ? t.ink : t.glyph]]
+        : [[0, t.carbon], [48, dark ? t.edge : t.ink], [128, t.accent],
+            [182, t.soft], [213, t.mist], [237, t.paper], [255, t.white]];
+    const table = new Uint8ClampedArray(768);
+    let j = 1;
+    for (let i = 0; i < 256; i++) {
+        let v = i < center ? i * control / center
+            : control + (i - center) * (255 - control) / (255 - center);
+        if (reverse) {
+            const delta = Math.max(0, i - center) / (255 - center);
+            v = i <= center ? i : center + (255 - center) * Math.min(1, delta * (fine ? 2.15 : 1));
+        }
+        if (pale && s.mid >= 220 && i < center) {
+            const distance = (center - i) / center;
+            v = control * (1 - Math.pow(distance, .68));
+        }
+        if (pale && s.mid > 244)
+            v -= clamp((v - 185) / 70, 0, 1) * 18;
+        while (j < nodes.length - 1 && v > nodes[j][0])
+            j++;
+        const [start, a] = nodes[j - 1], [end, b] = nodes[j];
+        const f = (v - start) / (end - start);
+        for (let k = 0; k < 3; k++)
+            table[3 * i + k] = a[k] + (b[k] - a[k]) * f;
     }
     return table;
 }
+
 function mapIndex(r,g,b,mode) {
     const y=tone(r,g,b);
     return clamp(Math.round(y+(Math.max(r,g,b)-Math.min(r,g,b))*mode),0,255);

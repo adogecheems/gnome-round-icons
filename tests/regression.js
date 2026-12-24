@@ -3,9 +3,21 @@
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import GdkPixbuf from 'gi://GdkPixbuf';
-import {analyze, render, measure, clearMask} from '../render.js';
+import {analyze, round, clearMask} from '../render.js';
+import {measure} from '../outline.js';
+import {compose} from '../pipeline.js';
+import {tint} from '../accent/tint.js';
 import {IconQueue} from '../queue.js';
-import {themeDiameter, readAccent, options} from '../options.js';
+import {themeDiameter, options as shapeOptions} from '../options.js';
+import {readAccent, options as paintOptions} from '../accent/options.js';
+
+function render(source, config = {}) {
+    return compose(source, config, round, tint);
+}
+
+function options(settings, system) {
+    return {...shapeOptions(settings), ...paintOptions(settings, system)};
+}
 
 let checks = 0;
 function check(test, label) {
@@ -115,7 +127,7 @@ for (const platesOn of [false, true]) {
             get_boolean: key => ({'follow-accent': platesOn, 'tint-circles': circlesOn, 'auto-size': false})[key],
             get_string: () => 'auto',
             get_int: () => 85,
-            get_value: () => ({deepUnpack: () => ({})}),
+            get_strv: () => [], get_value: () => ({deepUnpack: () => ({})}),
         };
         const config = options(settings, system);
         check(!!render(native, config) === circlesOn, 'circle switch');
@@ -126,7 +138,7 @@ for (const platesOn of [false, true]) {
 }
 check(!render(native, {mode: 'keep', circleAccent}), 'explicit keep wins');
 check(analyze(native, {mode: 'fit', force: true, circleAccent}).action === 'fit', 'explicit fit wins');
-check(decode(render(native, {circleAccent, protectFamily: true})).get_pixels().every((v,i) => v === before[i]), 'suite keeps identity color');
+check(!render(native, {circleAccent, protectFamily: true}), 'suite keeps original icon');
 const tinted = decode(render(native, {circleAccent}));
 const after = tinted.get_pixels();
 const offset = (x, y) => (y * 96 + x) * 4;
@@ -144,7 +156,8 @@ check(Math.max(...rgbAt(paperPixels, 48, 48)) < 140, 'dark mark');
 check(Math.min(...rgbAt(paperPixels, 48, 15)) > 190, 'light field');
 const split = fixture(96, 96, (x, y, r) => r > 0.9 ? empty :
     x < 0 ? [0, 190, 35, 255] : [230, 20, 24, 255]);
-const mixed = decode(render(split, {circleAccent})).get_pixels();
+const splitIcon = render(split, {circleAccent});
+const mixed = (splitIcon ? decode(splitIcon) : split).get_pixels();
 const [red, green] = rgbAt(mixed, 24, 48);
 check(red === 0 && green === 190, 'opposite hue retains chroma');
 check(mixed[offset(72, 48)] > mixed[offset(72, 48) + 1], 'color regions stay distinct');
@@ -155,35 +168,47 @@ for (const name of ['blue', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 
 }
 check(circleColors.size === 9, 'nine circle colors');
 
-// Strength is independent for each target. Test the actual pixels as well
-// as both endpoints so reducing tint cannot affect coverage or geometry.
-const configAt = (background, circle) => options({
-    get_boolean: key => key === 'follow-accent' || key === 'tint-circles',
+// Old saved percentages must not affect either independent switch.
+const switches = options({
+    get_boolean: key => key !== 'auto-size',
     get_string: () => 'auto',
-    get_int: key => ({diameter: 85, 'background-strength': background, 'circle-strength': circle})[key],
-    get_value: () => ({deepUnpack: () => ({})}),
+    get_int: key => {
+        if (key !== 'diameter')
+            throw new Error('Unexpected numeric preference ' + key);
+        return 85;
+    },
+    get_strv: () => [], get_value: () => ({deepUnpack: () => ({})}),
 }, system);
-const fullPlate = render(shield, {accent: circleAccent});
-check(render(shield, configAt(0, 100)).equal(originalShield), 'zero background strength');
-check(!render(native, configAt(100, 0)), 'zero circle strength avoids re-encoding');
-check(render(shield, configAt(100, 0)).equal(fullPlate), 'full background endpoint');
-check(render(native, configAt(0, 100)).equal(render(native, {circleAccent})), 'full circle endpoint');
-for (const src of [shield, native, split]) {
-    const original = src === shield ? decode(originalShield).get_pixels() : src.get_pixels();
-    const full = decode(render(src, configAt(100, 100))).get_pixels();
-    for (const pct of [1, 25, 50, 75, 99]) {
-        const config = src === shield ? configAt(pct, 100 - pct) : configAt(100 - pct, pct);
-        const part = decode(render(src, config)).get_pixels();
-        // New plates round the background to 8 bits before GdkPixbuf
-        // composites antialiased edges, introducing one more rounding step.
-        const tolerance = src === shield ? 1.5 : 1;
-        check(part.length === original.length && part.every((value, i) =>
-            i % 4 === 3 ? value === original[i] :
-                Math.abs(value - (original[i] + (full[i] - original[i]) * pct / 100)) <= tolerance),
-            'interpolate tint ' + pct);
-        check(!render(src, {...config, mode: 'keep'}), 'keep at partial strength');
+check(render(native, switches).equal(render(native, {circleAccent})), 'circle palette');
+check(render(shield, switches).equal(render(shield, {accent: circleAccent})), 'plate palette');
+// A white symbol over a uniform dark plate should become an accent
+// glyph on a light plate. The edge must stay visible for every hue.
+const glyph = fixture(96, 96, (x, y, r) =>
+    r > .9 ? empty : r < .38 ? white : [42, 42, 42, 255]);
+const level = ([r,g,b]) => .2126 * r + .7152 * g + .0722 * b;
+for (const color of ['blue', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 'purple', 'slate']) {
+    for (const scheme of ['default', 'prefer-dark']) {
+        const tint = readAccent(fakeSystem(color, scheme));
+        const result = decode(render(glyph, {circleAccent: tint})).get_pixels();
+        const surface = level(rgbAt(result, 48, 15));
+        const symbol = level(rgbAt(result, 48, 48));
+        check(surface > 210 && surface - symbol > 90, 'light plate with legible mark ' + color);
+        check(result[offset(0, 0) + 3] === 0, 'no opaque corners ' + color);
     }
 }
+// Both stages must be useful independently and in combination.
+const both = {accent: circleAccent, circleAccent};
+const sharp = fixture(73, 55, (x, y) => Math.abs(x) > .8 && y < 0 ? empty : ink);
+const solo = decode(compose(sharp, both, null, tint));
+check(solo.width === 73 && solo.height === 55, 'paint only preserves dimensions');
+const sharpPixels = sharp.get_pixels();
+check(solo.get_pixels().every((v, i) => i % 4 !== 3 || v === sharpPixels[i]), 'paint only keeps alpha');
+check(!compose(native, {accent: circleAccent}, null, tint), 'paint only respects circle toggle');
+check(!compose(sharp, {circleAccent}, null, tint), 'paint only respects non-round toggle');
+check(!compose(native, both, round, null), 'shape only leaves circles unchanged');
+check(compose(sharp, both, round, null).equal(render(sharp)), 'shape alone ignores accent');
+check(!compose(sharp, both, round, tint).equal(render(sharp)), 'two stages');
+check(!compose(sharp, {...both, mode: 'keep'}, round, tint), 'per-app keep');
 clearMask();
 
 function drain(condition) {

@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: Round Icons 9\n"
+"Project-Id-Version: Round Icons 11\n"
 "PO-Revision-Date: 2026-12-23 14:15+0000\n"
 "Last-Translator: adogecheems\n"
 "Language-Team: Simplified Chinese\n"
@@ -81,30 +81,3 @@ msgstr "将还原"
 
 msgid "Some shortcuts could not be processed."
 msgstr "部分快捷方式处理失败。"
-
-msgid "Use the system accent for new backgrounds"
-msgstr "新生成的圆底跟随系统强调色"
-
-msgid "Choose a tint that contrasts with the edges of the artwork."
-msgstr "根据图案边缘的明暗选择对比清晰的底色。"
-
-msgid "System accent colors are unavailable. Backgrounds use colors from each icon."
-msgstr "系统未提供强调色，圆底将沿用图标自身的配色。"
-
-msgid "Tint existing round icons"
-msgstr "已有圆形图标跟随系统强调色"
-
-msgid "Use the system accent independently of new backgrounds. Keep original overrides both switches."
-msgstr "可独立开启。单独设为“保留原图”的应用不受两个开关影响。"
-
-msgid "System accent colors are unavailable."
-msgstr "系统未提供强调色。"
-
-msgid "Background tint strength"
-msgstr "新圆底混合强度"
-
-msgid "Round icon tint strength"
-msgstr "已有圆形图标混合强度"
-
-msgid "0% uses the original colors. 100% applies the full adaptive tint."
-msgstr "0% 恢复原配色，100% 应用完整的智能配色。"

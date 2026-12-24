@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import GdkPixbuf from 'gi://GdkPixbuf';
 import GLib from 'gi://GLib';
-import {choose,grade} from './palette.js';
+import {choose,grade,tones} from './palette.js';
 
 
 const clamp=(x,l,h)=>Math.max(l,Math.min(h,x));
@@ -164,23 +164,28 @@ function matte(pic,a,field) {
     return edges.length<24?null:{matte,shadow,edges,count};
 }
 
-function palette(accent) {
-    const lo=Math.min(...accent.rgb),hi=Math.max(...accent.rgb);
-    const axis=accent.rgb.map(c=>(c-lo)/(hi-lo||1));
-    const sat=clamp((hi-lo)/105,.36,1);
-    return [[255,216],[255,182],[254,139],[207,51],[154,27],[103,14],[68,9]].map(([h,l])=>
-        axis.map(t=>Math.round(l+(h-l)*(sat*t+(1-sat)*.5))));
-}
-
 function contrastChoice(edges,rgb,accent) {
-    const colors=palette(accent);
-    let whites=0;
-    for(let j=0;j<edges.length;j+=3)if(Math.min(edges[j],edges[j+1],edges[j+2])>225)whites++;
+    const t=tones(accent);
+    const colors=[t.paper,t.mist,t.soft,t.accent,t.ink,t.edge];
+    let whites = 0, colorful = 0;
+    for (let j = 0; j < edges.length; j += 3) {
+        const lo = Math.min(edges[j], edges[j+1], edges[j+2]);
+        if (lo > 225)
+            whites++;
+        if (Math.max(edges[j], edges[j+1], edges[j+2]) - lo > 75)
+            colorful++;
+    }
+    const vividMark = colorful * 3 > edges.length * .32 && range(rgb) < 48;
     const lightInk=whites*3>edges.length*.32;
     const old=luma(...rgb);
     let target,top=-Infinity;
-    const ideal=old>174?(accent.dark?1:0):old<90?(accent.dark?6:5):3;
+    // Prefer a light surface when the contour can stand on its own.
+    // White edge details and low-contrast marks still need a darker plate.
+    const ideal = old > 174 || (old < 90 && !lightInk) ? 0 : 3;
     for(const [index,color] of colors.entries()){
+        // Avoid putting a second saturated color under a colorful mark.
+        if (vividMark && index !== 0 && index !== colors.length - 1)
+            continue;
         const tone=luma(...color);
         let score=0;
         for(let j=0;j<edges.length;j+=3){
@@ -189,7 +194,7 @@ function contrastChoice(edges,rgb,accent) {
             const prior=Math.abs(y-old)*.72+distance(edges,j,rgb)*.28;
             score+=Math.min(gap,96)-Math.max(0,Math.min(78,prior*.75)-gap)*3;
         }
-        score=3*score/edges.length-Math.abs(index-ideal)*5-((tone>155)===(old>155)?0:28);
+        score=3*score/edges.length-Math.abs(index-ideal)*10-((tone>155)===(old>155)?0:5);
         if(lightInk&&old<180&&tone>127)continue;
         if(range(rgb)>45&&old>90&&old<170&&tone>170)continue;
         if(score>top){target=color;top=score;}
