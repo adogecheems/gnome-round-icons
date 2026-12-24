@@ -9,6 +9,6 @@ case "${1:-github}" in
 esac
 glib-compile-schemas --strict --dry-run schemas
 msgfmt --check -o /dev/null po/zh_CN.po
-gnome-extensions pack --force --extra-source=render.js --extra-source=options.js \
+gnome-extensions pack --force --extra-source=render.js --extra-source=options.js --extra-source=queue.js \
     --extra-source=COPYING --schema=schemas/org.gnome.shell.extensions.round-icons.gschema.xml \
     --podir=po --gettext-domain=gnome-round-icons "$@" .

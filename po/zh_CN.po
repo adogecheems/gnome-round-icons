@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: Round Icons 4\n"
+"Project-Id-Version: Round Icons 6\n"
 "PO-Revision-Date: 2026-12-23 14:15+0000\n"
 "Last-Translator: adogecheems\n"
 "Language-Team: Simplified Chinese\n"
@@ -75,3 +75,9 @@ msgstr "已转换"
 
 msgid "Restored"
 msgstr "已还原"
+
+msgid "Would restore"
+msgstr "将还原"
+
+msgid "Some shortcuts could not be processed."
+msgstr "部分快捷方式处理失败。"

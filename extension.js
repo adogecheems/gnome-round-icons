@@ -7,27 +7,32 @@ import {Extension, InjectionManager} from 'resource:///org/gnome/shell/extension
 import {AppIcon} from 'resource:///org/gnome/shell/ui/appDisplay.js';
 import {schemaId, options, samples, themeDiameter} from './options.js';
 import {render, measure, clearMask} from './render.js';
+import {IconQueue} from './queue.js';
 
 export default class RoundIcons extends Extension {
     enable() {
         this._actors = new Map();
         this._settings = this.getSettings(schemaId);
         this._context = St.ThemeContext.get_for_stage(global.stage);
-        this._scaleSignal = this._context.connect('notify::scale-factor', () => this._reset());
-        this._settingsSignal = this._settings.connect('changed', () => this._reset());
-        this._reset();
         this._cache = St.TextureCache.get_default();
-        this._signal = this._cache.connect('icon-theme-changed', () => this._reset());
+        this._reset();
+        this._scaleSignal = this._context.connect('notify::scale-factor', () => this._refresh(true));
+        this._signal = this._cache.connect('icon-theme-changed', () => this._refresh(true));
+        this._settingsSignal = this._settings.connect('changed', () => this._refresh(false));
         this._hooks = new InjectionManager();
         this._hooks.overrideMethod(Shell.App.prototype, 'create_icon_texture', original => {
             const extension = this;
             return function (...args) {
                 const actor = original.apply(this, args);
-                extension._track(actor, this.get_id());
+                try {
+                    if (extension._actors)
+                        extension._track(actor, this.get_id());
+                } catch (error) {
+                    console.debug(`Round Icons: ${error.message}`);
+                }
                 return actor;
             };
         });
-        // Include icons already created by the overview and Dash to Dock.
         const stack = [global.stage];
         while (stack.length) {
             const actor = stack.pop();
@@ -44,148 +49,139 @@ export default class RoundIcons extends Extension {
         const original = actor.gicon;
         if (!(original instanceof Gio.ThemedIcon || original instanceof Gio.FileIcon))
             return;
-        const entry = {id, original, replacement: null};
-        entry.signal = actor.connect('destroy', () => this._actors.delete(actor));
+        const name = original.to_string();
+        if (!name)
+            return;
+        const entry = {id, original, name, replacement: null, key: null};
+        entry.signal = actor.connect('destroy', () => {
+            this._queue?.remove(entry.key, actor);
+            this._actors.delete(actor);
+        });
         this._actors.set(actor, entry);
-        this._queue(actor, entry);
+        this._request(actor, entry);
     }
 
-    _restore(actor, entry) {
-        if (entry.replacement && actor.gicon === entry.replacement)
-            actor.gicon = entry.original;
-        entry.replacement = null;
-    }
-
-    _reset() {
-        this._cancel?.cancel();
-        this._busy = false;
-        this._cancel = new Gio.Cancellable();
-        this._theme = St.IconTheme.new();
-        this._jobs = new Map();
-        this._pending = [];
-        this._options = options(this._settings);
-        this._size = Math.min(384, Math.max(160, 128 * this._context.scale_factor));
-        this._ratios = [];
-        if (!this._options.diameter) {
-            for (const name of samples)
-                this._pending.push({icon: new Gio.ThemedIcon({name}), sample: true});
+    _refresh(themeChanged) {
+        // Coalesce bursts of settings and theme events. Invalidate the old
+        // generation immediately so late completions cannot change the UI.
+        if (themeChanged) {
+            this._queue?.dispose();
+            this._queue = null;
         }
-        this._schedule();
-        for (const [actor, entry] of this._actors) {
-            this._restore(actor, entry);
-            this._queue(actor, entry);
-        }
-    }
-
-    _queue(actor, entry) {
-        const rule = this._options.overrides[entry.id];
-        const mode = rule ?? this._options.mode;
-        const force = rule === 'fit' || rule === 'crop';
-        const name = entry.original.to_string();
-        const key = JSON.stringify([mode, force, name]);
-        if (mode === 'keep' || !name)
-            return;
-        if (!this._jobs.has(key)) {
-            this._jobs.set(key, {waiting: [], result: null});
-            this._pending.push({key, icon: entry.original, mode, force});
-            this._schedule();
-        }
-        const job = this._jobs.get(key);
-        if (job.waiting)
-            job.waiting.push(actor);
-        else
-            this._apply(actor, job.result);
-    }
-
-    _apply(actor, icon) {
-        const entry = this._actors.get(actor);
-        if (icon && entry && actor.gicon === entry.original) {
-            entry.replacement = icon;
-            actor.gicon = icon;
-        }
-    }
-
-    // Decode one unique icon at a time and yield between conversions.
-    _schedule() {
-        if (this._idle || this._busy || !this._pending.length)
-            return;
-        this._idle = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
-            this._idle = 0;
-            this._next();
+        if (this._timer)
+            GLib.Source.remove(this._timer);
+        this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 90, () => {
+            this._timer = 0;
+            const next = options(this._settings);
+            if (!this._queue || next.diameter !== this._options.diameter) {
+                this._reset();
+            } else {
+                this._options = next;
+                for (const [actor, entry] of this._actors)
+                    this._request(actor, entry);
+            }
             return GLib.SOURCE_REMOVE;
         });
     }
 
-    _next() {
-        if (!this._pending.length)
-            return;
-        const {key, icon, sample, mode, force} = this._pending.shift();
-        const cancel = this._cancel;
-        this._busy = true;
-        const finish = result => {
-            if (cancel.is_cancelled())
-                return;
-            this._busy = false;
-            if (sample) {
-                if (result)
-                    this._ratios.push(result);
-                this._schedule();
-                return;
+    _reset() {
+        this._queue?.dispose();
+        this._theme = St.IconTheme.new();
+        this._options = options(this._settings);
+        this._size = Math.min(384, Math.max(160, 128 * this._context.scale_factor));
+        this._ratios = [];
+        this._queue = new IconQueue(this._load.bind(this), this._apply.bind(this));
+        if (!this._options.diameter) {
+            for (const name of samples) {
+                const icon = new Gio.ThemedIcon({name});
+                this._queue.add(name, {icon, sample: true}, null);
             }
-            const job = this._jobs.get(key);
-            job.result = result;
-            const waiting = job.waiting;
-            job.waiting = null;
-            for (const actor of waiting)
-                this._apply(actor, result);
-            this._schedule();
-        };
-        try {
-            const info = this._theme.lookup_by_gicon(icon, sample ? 64 : this._size, St.IconLookupFlags.FORCE_SIZE);
-            if (!info || (sample && info.is_symbolic())) {
-                finish(null);
-                return;
-            }
-            info.load_icon_async(cancel, (source, task) => {
-                let result = null;
-                try {
-                    const pixels = source.load_icon_finish(task);
-                    if (!cancel.is_cancelled())
-                        result = sample ? measure(pixels) : render(pixels, {
-                            mode, force, size: this._size,
-                            diameter: this._options.diameter || themeDiameter(this._ratios),
-                        });
-                } catch (e) {
-                    if (!cancel.is_cancelled())
-                        console.debug(`Round Icons: ${e.message}`);
-                }
-                finish(result);
-            });
-        } catch (e) {
-            console.debug(`Round Icons: ${e.message}`);
-            finish(null);
         }
+        for (const [actor, entry] of this._actors) {
+            entry.key = null;
+            this._request(actor, entry);
+        }
+    }
+
+    _request(actor, entry) {
+        const rule = this._options.overrides[entry.id];
+        const mode = rule ?? this._options.mode;
+        const force = rule === 'fit' || rule === 'crop';
+        const key = JSON.stringify([mode, force, entry.name]);
+        if (entry.key === key)
+            return;
+        this._queue?.remove(entry.key, actor);
+        entry.key = key;
+        if (mode === 'keep')
+            this._apply(actor, null);
+        else
+            this._queue?.add(key, {icon: entry.original, mode, force}, actor);
+    }
+
+    _apply(actor, result) {
+        if (!actor) {
+            if (result)
+                this._ratios.push(result);
+            return;
+        }
+        const entry = this._actors.get(actor);
+        // Leave icons replaced by another extension alone, also on disable.
+        if (!entry || actor.gicon !== (entry.replacement ?? entry.original))
+            return;
+        if (entry.replacement === result)
+            return;
+        entry.replacement = result;
+        actor.gicon = result ?? entry.original;
+    }
+
+    _load({icon, sample, mode, force}, cancel, finish) {
+        const size = sample ? 64 : this._size;
+        const info = this._theme.lookup_by_gicon(icon, size, St.IconLookupFlags.FORCE_SIZE);
+        if (!info || (sample && info.is_symbolic())) {
+            finish(null, false);
+            return;
+        }
+        info.load_icon_async(cancel, (source, task) => {
+            try {
+                const pixels = source.load_icon_finish(task);
+                if (cancel.is_cancelled())
+                    return;
+                finish(sample ? measure(pixels) : render(pixels, {
+                    mode, force, size,
+                    diameter: this._options.diameter || themeDiameter(this._ratios),
+                }));
+            } catch (error) {
+                if (!cancel.is_cancelled()) {
+                    console.debug(`Round Icons: ${error.message}`);
+                    finish(null, false);
+                }
+            }
+        });
     }
 
     disable() {
         this._hooks.clear();
         this._settings.disconnect(this._settingsSignal);
         this._context.disconnect(this._scaleSignal);
-        this._settings = this._context = this._options = null;
         this._cache.disconnect(this._signal);
-        this._cancel.cancel();
-        if (this._idle)
-            GLib.Source.remove(this._idle);
-        this._idle = 0;
-        this._busy = false;
+        if (this._timer)
+            GLib.Source.remove(this._timer);
+        this._timer = 0;
+        this._queue?.dispose();
+        this._queue = null;
         for (const [actor, entry] of this._actors) {
             actor.disconnect(entry.signal);
-            this._restore(actor, entry);
+            this._apply(actor, null);
         }
         clearMask();
         this._actors.clear();
-        this._jobs.clear();
-        this._pending = [];
-        this._theme = this._cache = this._hooks = this._cancel = null;
+        this._actors = null;
+        this._settings = null;
+        this._context = null;
+        this._options = null;
+        this._theme = null;
+        this._cache = null;
+        this._hooks = null;
+        this._ratios = null;
     }
 }

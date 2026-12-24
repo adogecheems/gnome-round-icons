@@ -3,178 +3,293 @@ import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
-// Measure the outer silhouette, ignoring shadows and interior cutouts.
-export function measure(src) {
-    const {width: w, height: h} = src;
-    if (!src.has_alpha)
-        return 1;
-    const data = src.get_pixels(), stride = src.get_rowstride();
-    let l = w, t = h, r = -1, b = -1;
-    for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-            if (data[y * stride + x * 4 + 3] < 160)
-                continue;
-            l = Math.min(l, x);
-            r = Math.max(r, x);
-            t = Math.min(t, y);
-            b = Math.max(b, y);
-        }
-    }
-    return Math.max(r - l + 1, b - t + 1) / Math.max(w, h);
-}
+const BILINEAR = GdkPixbuf.InterpType.BILINEAR;
+const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 
-// Analyse a bounded thumbnail. Composite from the original for HiDPI.
-export function render(original, {mode = 'auto', diameter = 0.85, size = 160,
-    force = false} = {}) {
-    if (mode === 'keep')
-        return null;
-    const ratio = Math.min(1, 128 / Math.max(original.width, original.height));
-    const src = ratio === 1 ? original : original.scale_simple(
-        Math.max(1, Math.round(original.width * ratio)),
-        Math.max(1, Math.round(original.height * ratio)), GdkPixbuf.InterpType.BILINEAR);
+// One bounded analysis pass. Store the silhouette in scan lines so expensive
+// radius measurements are proportional to perimeter rather than area.
+function outline(source) {
+    const ratio = Math.min(1, 80 / Math.max(source.width, source.height));
+    const src = ratio === 1 ? source : source.scale_simple(
+        Math.max(1, Math.round(source.width * ratio)),
+        Math.max(1, Math.round(source.height * ratio)), BILINEAR);
     const {width: w, height: h} = src;
-    const data = src.get_pixels();
-    const stride = src.get_rowstride();
-    const channels = src.get_n_channels();
-    const visible = (x, y) => channels === 3 ||
-        data[y * stride + x * channels + 3] >= 128;
+    const data = src.get_pixels(), row = src.get_rowstride(), n = src.get_n_channels();
+    const x0 = new Int16Array(h).fill(w), x1 = new Int16Array(h).fill(-1);
+    const y0 = new Int16Array(w).fill(h), y1 = new Int16Array(w).fill(-1);
+    let peak = 255;
+    if (n === 4) {
+        peak = 0;
+        for (let i = 3; i < data.length && peak < 255; i += 4)
+            peak = Math.max(peak, data[i]);
+    }
+    if (peak < 16)
+        return null;
+    const threshold = Math.ceil(peak * 0.52);
     let left = w, right = -1, top = h, bottom = -1;
-    let r = 0, g = 0, b = 0, count = 0;
+    let count = 0, r = 0, g = 0, b = 0;
     for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-            if (!visible(x, y))
+        for (let x = 0, i = y * row; x < w; x++, i += n) {
+            if (n === 4 && data[i + 3] < threshold)
                 continue;
-            left = Math.min(left, x);
-            right = Math.max(right, x);
-            top = Math.min(top, y);
-            bottom = Math.max(bottom, y);
-            const i = y * stride + x * channels;
+            x0[y] = Math.min(x0[y], x);
+            x1[y] = x;
+            y0[x] = Math.min(y0[x], y);
+            y1[x] = y;
+            count++;
             r += data[i];
             g += data[i + 1];
             b += data[i + 2];
-            count++;
+        }
+        if (x1[y] >= 0) {
+            left = Math.min(left, x0[y]);
+            right = Math.max(right, x1[y]);
+            top = Math.min(top, y);
+            bottom = y;
         }
     }
     if (!count)
         return null;
-
-    const cx = (left + right + 1) / 2;
-    const cy = (top + bottom + 1) / 2;
-    const radius = Math.max(right - left + 1, bottom - top + 1) / 2;
-    const sectors = new Float32Array(64);
-    let farthest = 0;
-    for (let y = top; y <= bottom; y++) {
-        for (let x = left; x <= right; x++) {
-            if (!visible(x, y))
-                continue;
-            const dx = x + 0.5 - cx, dy = y + 0.5 - cy;
-            const dist = Math.sqrt(dx * dx + dy * dy);
-            farthest = Math.max(farthest, dist);
-            if (dist >= radius * 0.8) {
-                const sector = Math.floor(32 * Math.atan2(dy, dx) / Math.PI + 32) % 64;
-                sectors[sector] = Math.max(sectors[sector], dist);
-            }
-        }
-    }
-    const tolerance = Math.max(1.2, radius * 0.05);
-    if (!force && src.has_alpha && farthest <= radius + tolerance &&
-        sectors.filter(d => Math.abs(d - radius) <= tolerance).length >= 61)
-        return null;
-
-    // Find the dominant radius. A smaller badge or protruding brush can
-    // disturb the bounding box, so also measure from the canvas centre.
-    const radii = new Float32Array(64);
     const width = right - left + 1, height = bottom - top + 1;
-    const half = Math.min(width, height) / 2;
-    const rim = [];
-    let inside = 0;
+    const cx = left + width / 2, cy = top + height / 2;
+    const half = Math.min(width, height) / 2, radius = Math.max(width, height) / 2;
+    const points = [];
+    let far2 = 0;
+    function edge(x, y) {
+        points.push(x + 0.5, y + 0.5);
+        far2 = Math.max(far2, (x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2);
+    }
     for (let y = top; y <= bottom; y++) {
-        for (let x = left; x <= right; x++) {
-            if (!visible(x, y))
+        if (x1[y] < 0)
+            continue;
+        edge(x0[y], y);
+        edge(x1[y], y);
+    }
+    for (let x = left; x <= right; x++) {
+        if (y1[x] < 0)
+            continue;
+        edge(x, y0[x]);
+        edge(x, y1[x]);
+    }
+    return {w, h, data, row, n, left, top, right, bottom, cx, cy, half, radius,
+        points, far: Math.sqrt(far2), threshold, peak, count, fill: count / (width * height),
+        mean: [r / count, g / count, b / count]};
+}
+
+export function measure(src) {
+    const a = outline(src);
+    return a ? 2 * a.radius / Math.max(a.w, a.h) : 0;
+}
+
+// Look for a continuous circular rim. Permit one local interruption for
+// a badge, but reject repeated lobes, gears, rounded squares and ellipses.
+function circular(a, cx, cy) {
+    const {points, radius} = a;
+    const bins = radius < 10 ? 16 : 48;
+    const radii = new Float32Array(bins);
+    for (let i = 0; i < points.length; i += 2) {
+        const x = points[i] - cx, y = points[i + 1] - cy;
+        const k = Math.floor((Math.atan2(y, x) / (2 * Math.PI) + 0.5) * bins) % bins;
+        radii[k] = Math.max(radii[k], Math.sqrt(x * x + y * y));
+    }
+    const median = radii.slice().sort()[bins / 2];
+    if (median < 2 || median < 0.75 * radius)
+        return false;
+    const tolerance = Math.max(0.86, median * 0.044);
+    let outliers = 0, gaps = 0, inward = 0;
+    let failed = Math.abs(radii[bins - 1] - median) > tolerance;
+    for (const r of radii) {
+        const bad = Math.abs(r - median) > tolerance;
+        if (bad && !failed)
+            gaps++;
+        if (bad)
+            outliers++;
+        if (r < median - tolerance)
+            inward++;
+        failed = bad;
+    }
+    if (outliers <= 1 && a.far <= radius + tolerance)
+        return true;
+    return gaps <= 2 && inward <= 1 && outliers <= bins / 4;
+}
+
+// Estimate a linear RGB background from robust side medians, then check
+// predictions along the rim. Reject busy or discontinuous borders.
+function background(a) {
+    const {cx, cy, half, data, row, n} = a;
+    const sides = [[], [], [], []];
+    const rim = [];
+    const offset = Math.floor(half * 0.91);
+    const span = Math.floor(half * 0.6);
+    for (let j = -span; j <= span; j++) {
+        for (let side = 0; side < 4; side++) {
+            const sign = side % 2 ? 1 : -1;
+            const u = side < 2 ? sign * offset : j;
+            const v = side < 2 ? j : sign * offset;
+            const i = Math.floor(cy + v) * row + Math.floor(cx + u) * n;
+            if (n === 4 && data[i + 3] < 220)
                 continue;
-            const dx = x + 0.5 - w / 2, dy = y + 0.5 - h / 2;
-            const d2 = dx * dx + dy * dy;
-            if (d2 > radius * radius * 0.5) {
-                const k = Math.floor(32 * Math.atan2(dy, dx) / Math.PI + 32) % 64;
-                radii[k] = Math.max(radii[k], Math.sqrt(d2));
-            }
-            const u = Math.abs(x + 0.5 - cx) / half;
-            const v = Math.abs(y + 0.5 - cy) / half;
-            if (u * u + v * v <= 1)
-                inside++;
-            // Sample the four sides, avoiding shadows and rounded corners.
-            if (Math.max(u, v) > 0.87 && Math.max(u, v) < 0.95 && Math.min(u, v) < 0.58) {
-                const i = y * stride + x * channels;
-                rim.push([data[i], data[i + 1], data[i + 2]]);
-            }
+            sides[side].push(i);
+            rim.push(i, u, v);
         }
     }
-    const median = radii.slice().sort()[32];
-    if (!force && src.has_alpha && median > 0 &&
-        radii.filter(d => d < median * 0.86).length <= 2 &&
-        radii.filter(d => Math.abs(d - median) < tolerance).length >= 46)
+    if (sides.some(side => side.length < span * 1.45))
         return null;
+    const base = [], dx = [], dy = [];
+    for (let k = 0; k < 3; k++) {
+        const m = sides.map(side => {
+            const channel = Uint8Array.from(side, i => data[i + k]);
+            return channel.sort()[channel.length >> 1];
+        });
+        base[k] = (m[0] + m[1] + m[2] + m[3]) / 4;
+        dx[k] = (m[1] - m[0]) / (2 * offset);
+        dy[k] = (m[3] - m[2]) / (2 * offset);
+    }
+    let inliers = 0;
+    for (let j = 0; j < rim.length; j += 3) {
+        let error = 0;
+        for (let k = 0; k < 3; k++) {
+            const predicted = base[k] + dx[k] * rim[j + 1] + dy[k] * rim[j + 2];
+            error = Math.max(error, Math.abs(predicted - data[rim[j] + k]));
+        }
+        if (error < 25)
+            inliers++;
+    }
+    return inliers >= 0.81 * rim.length / 3 ? {base, dx, dy} : null;
+}
 
-    let tile = mode === 'auto' && half / radius > 0.84 && count / (width * height) > 0.87 &&
-        inside > Math.PI * half * half * 0.972;
-    const color = [0, 1, 2].map(k =>
-        rim.map(pixel => pixel[k]).sort((a, b) => a - b)[Math.floor(rim.length / 2)] ?? 0);
-    const matches = (a, b, c, threshold) => Math.max(Math.abs(a - color[0]),
-        Math.abs(b - color[1]), Math.abs(c - color[2])) <= threshold;
-    const flat = tile && rim.length > 0 &&
-        rim.filter(p => matches(...p, 24)).length > 0.76 * rim.length;
-    if (tile && !flat && cornerDetail(src, cx, cy, half))
-        tile = false;
-    // For a uniform tile, fit its foreground to the disc. Use a percentile
-    // to ignore a few stray pixels from compression and corner shadows.
-    let fit = half * 0.975;
-    if (flat) {
-        const distances = new Uint32Array(Math.ceil(half * 1.5) + 1);
-        let total = 0;
-        for (let y = top; y <= bottom; y++) {
-            for (let x = left; x <= right; x++) {
-                const i = y * stride + x * channels;
-                const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
-                if (d < half * 1.5 && visible(x, y) &&
-                    !matches(data[i], data[i + 1], data[i + 2], 50)) {
-                    distances[Math.round(d)]++;
-                    total++;
+function tilePlan(a) {
+    const {cx, cy, half, data, row, n, left, top, right, bottom} = a;
+    if (half < 4 || half / a.radius < 0.86 || a.fill < 0.87 || a.peak < 235)
+        return null;
+    const bg = background(a);
+    const inner2 = (0.94 * half) ** 2;
+    const edge2 = (0.9 * half) ** 2;
+    let holes = 0, features = 0, variation = 0, corners = 0;
+    const distances = new Uint16Array(Math.ceil(a.radius * 1.5) + 2);
+    const step = Math.max(1, Math.round(half / 23));
+    for (let y = top; y <= bottom; y++) {
+        const v = y + 0.5 - cy;
+        for (let x = left; x <= right; x++) {
+            const u = x + 0.5 - cx, d2 = u * u + v * v;
+            const i = row * y + n * x;
+            if (n === 4 && data[i + 3] < 220) {
+                if (d2 < inner2)
+                    holes++;
+                continue;
+            }
+            if (bg) {
+                let error = 0;
+                for (let k = 0; k < 3; k++) {
+                    const expected = bg.base[k] + bg.dx[k] * u + bg.dy[k] * v;
+                    error = Math.max(error, Math.abs(data[i + k] - expected));
                 }
+                if (error > 42) {
+                    distances[Math.round(Math.sqrt(d2))]++;
+                    features++;
+                }
+            } else if (x >= left + step && x <= right - step &&
+                y >= top + step && y <= bottom - step) {
+                let dx = 0, dy = 0;
+                for (let k = i; k < i + 3; k++) {
+                    dx = Math.max(dx, Math.abs(data[k - step * n] - data[k + step * n]));
+                    dy = Math.max(dy, Math.abs(data[k - step * row] - data[k + step * row]));
+                }
+                if (dx + dy > 24)
+                    variation++;
+                if (d2 > edge2 && Math.max(dx, dy) > 80 && Math.min(dx, dy) > 30 &&
+                    (n === 3 || (data[i - step * n + 3] >= 220 && data[i + step * n + 3] >= 220 &&
+                     data[i - step * row + 3] >= 220 && data[i + step * row + 3] >= 220)))
+                    corners++;
             }
         }
-        if (total > 0.01 * count) {
-            let extent = 0, remaining = total * 0.997;
-            while (remaining > distances[extent])
-                remaining -= distances[extent++];
-            fit = Math.max(half * 0.98, Math.min(half * 1.48, extent / 0.83));
+    }
+    // Treat holes and sparse corner details conservatively. A photo has
+    // frequent transitions throughout the image, not just at its corners.
+    if (holes > a.count * 0.009 || (!bg && variation < a.count * 0.55 && corners > a.count * 0.001))
+        return null;
+    let fit = half * 0.97;
+    if (bg && features >= 3) {
+        let extent = 0, remaining = features - Math.min(3, Math.floor(features * 0.002));
+        while (extent < distances.length - 1 && remaining > distances[extent])
+            remaining -= distances[extent++];
+        fit = clamp((extent + 0.5) / 0.86, half * 0.97, half * 1.65);
+    }
+    return {fit, bg};
+}
+
+export function analyze(source, {mode = 'auto', force = false} = {}) {
+    if (mode === 'keep')
+        return null;
+    const a = outline(source);
+    if (!a)
+        return null;
+    if (!force && a.n === 4 && a.half >= a.radius * 0.81 &&
+        (circular(a, a.cx, a.cy) ||
+         ((a.cx !== a.w / 2 || a.cy !== a.h / 2) && circular(a, a.w / 2, a.h / 2))))
+        return null;
+    const tile = mode === 'auto' ? tilePlan(a) : null;
+    const fit = mode === 'crop' ? a.half * 0.98 : tile?.fit ?? (a.far + 0.71) / 0.91;
+    const [r, g, b] = a.mean;
+    const light = 0.2126 * r + 0.7152 * g + 0.0722 * b > 171;
+    const color = a.mean.map(c => Math.round((light ? 28 : 219) + c * 0.14));
+    return {cx: a.cx, cy: a.cy, w: a.w, h: a.h, fit, color, bg: tile?.bg,
+        action: tile?.bg ? 'extend' : tile || mode === 'crop' ? 'crop' : 'fit'};
+}
+
+// Only a small underlay is needed for a smooth gradient. Scaling and
+// compositing use native pixbuf operations, even for high resolution icons.
+function canvas(plan, size, scale) {
+    const bg = plan.bg;
+    const color = bg ? bg.base.map(Math.round) : plan.color;
+    if (!bg || [...bg.dx, ...bg.dy].every(s => Math.abs(s) * plan.fit < 3)) {
+        const dst = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, true, 8, size, size);
+        dst.fill((color[0] * 0x1000000 + color[1] * 0x10000 + color[2] * 256 + 255) >>> 0);
+        return dst;
+    }
+    const side = 16;
+    const buffer = new Uint8ClampedArray(side * side * 4);
+    for (let y = 0; y < side; y++) {
+        const v = ((y + 0.5) / side - 0.5) * size / scale;
+        for (let x = 0; x < side; x++) {
+            const u = ((x + 0.5) / side - 0.5) * size / scale;
+            const i = 4 * (y * side + x);
+            for (let k = 0; k < 3; k++)
+                buffer[i + k] = bg.base[k] + u * bg.dx[k] + v * bg.dy[k];
+            buffer[i + 3] = 255;
         }
     }
+    return rgba(new Uint8Array(buffer.buffer), side).scale_simple(size, size, BILINEAR);
+}
 
-    const outer = size * diameter / 2;
-    const light = (0.2126 * r + 0.7152 * g + 0.0722 * b) / count > 201;
-    const tint = value => Math.round((light ? 32 : 219) + value / count * 0.14);
-    const [red, green, blue] = flat ? color : [tint(r), tint(g), tint(b)];
-    const dst = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, true, 8, size, size);
-    dst.fill((red * 0x1000000 + green * 0x10000 + blue * 256 + 255) >>> 0);
-    const scale = mode === 'crop' ? outer / (half * 0.98) :
-        tile ? outer / fit : outer * 0.91 / Math.max(farthest + 0.71, 1);
-    const ox = Math.round(size / 2 - cx * scale);
-    const oy = Math.round(size / 2 - cy * scale);
+function rgba(bytes, size) {
+    return GdkPixbuf.Pixbuf.new_from_bytes(new GLib.Bytes(bytes),
+        GdkPixbuf.Colorspace.RGB, true, 8, size, size, size * 4);
+}
+
+export function render(source, options = {}) {
+    const plan = analyze(source, options);
+    if (!plan)
+        return null;
+    const {size = 160, diameter = 0.85} = options;
+    if (!Number.isInteger(size) || size < 8 || size > 512 ||
+        !Number.isFinite(diameter) || diameter < 0.5 || diameter > 1)
+        throw new RangeError('Invalid icon geometry');
+    const {cx, cy, w, h, fit} = plan;
+    const outer = size * diameter / 2, scale = outer / fit;
+    const dst = canvas(plan, size, scale);
+    const ox = Math.round(size / 2 - cx * scale), oy = Math.round(size / 2 - cy * scale);
     const x0 = Math.max(0, ox), y0 = Math.max(0, oy);
-    original.composite(dst, x0, y0, Math.min(size, ox + Math.round(w * scale)) - x0,
+    source.composite(dst, x0, y0, Math.min(size, ox + Math.round(w * scale)) - x0,
         Math.min(size, oy + Math.round(h * scale)) - y0, ox, oy,
-        scale * w / original.width, scale * h / original.height,
-        GdkPixbuf.InterpType.BILINEAR, 255);
+        scale * w / source.width, scale * h / source.height, BILINEAR, 255);
     const result = dst.get_pixels();
     const mask = circleMask(size, outer);
     for (let i = 0; i < mask.length; i++)
         result[4 * i + 3] = mask[i];
-    const output = GdkPixbuf.Pixbuf.new_from_bytes(new GLib.Bytes(result),
-        GdkPixbuf.Colorspace.RGB, true, 8, size, size, size * 4);
-    const [, png] = output.save_to_bufferv('png', ['compression'], ['2']);
+    const [, png] = rgba(result, size).save_to_bufferv('png', ['compression'], ['1']);
     return Gio.BytesIcon.new(new GLib.Bytes(png));
 }
-
 // Limit the mask cache to one size so theme changes release old buffers.
 let cachedMask = null;
 
@@ -194,36 +309,4 @@ function circleMask(size, outer) {
     }
     cachedMask = {size, outer, alpha};
     return alpha;
-}
-
-// Sparse high-contrast features near corners often contain a terminal
-// prompt, calendar tabs or text. Do not cut those off. In photographs
-// local variation is widespread, so use a centred crop instead.
-function cornerDetail(src, cx, cy, half) {
-    const data = src.get_pixels(), row = src.get_rowstride(), n = src.get_n_channels();
-    const step = Math.max(1, Math.round(half / 24));
-    let detail = 0, varied = 0, total = 0;
-    for (let y = step; y < src.height - step; y++) {
-        for (let x = step; x < src.width - step; x++) {
-            const i = y * row + x * n;
-            const d = ((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2) / (half * half);
-            if (d > 1.82 || (n === 4 && data[i + 3] < 235))
-                continue;
-            total++;
-            let dx = 0, dy = 0;
-            for (let k = i; k < i + 3; k++) {
-                dx = Math.max(dx, Math.abs(data[k - step * n] - data[k + step * n]));
-                dy = Math.max(dy, Math.abs(data[k - step * row] - data[k + step * row]));
-            }
-            if (dx + dy > 24)
-                varied++;
-            if (d < 0.85 || (n === 4 && (data[i - step * n + 3] < 235 ||
-                data[i + step * n + 3] < 235 || data[i - step * row + 3] < 235 ||
-                data[i + step * row + 3] < 235)))
-                continue;
-            if (Math.max(dx, dy) > 80 && Math.min(dx, dy) > 30)
-                detail++;
-        }
-    }
-    return varied < total * 0.65 && detail > total * 0.001;
 }

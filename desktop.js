@@ -76,21 +76,31 @@ function process(info) {
         return;
     const file = folder.get_child(name);
     const custom = info.get_attribute_string(attr);
-    if (custom && !Gio.File.new_for_uri(custom).get_parent()?.equal(dest)) {
+    const current = custom ? Gio.File.new_for_uri(custom) : null;
+    if (current && (!current.get_parent()?.equal(dest) ||
+        !/^[0-9a-f]{64}\.png$/.test(current.get_basename()))) {
         print(_('Keeping custom icon'), name);
         return;
     }
     const icon = mode === '--restore' ? null : convert(file);
-    if (mode === '--preview') {
-        print(icon ? _('Would convert') : _('No change'), name);
-    } else if (icon) {
+    if (icon) {
         const data = icon.get_bytes().get_data();
         const hash = GLib.compute_checksum_for_data(GLib.ChecksumType.SHA256, data);
         const target = dest.get_child(hash + '.png');
+        if (current?.equal(target) && target.query_exists(null)) {
+            print(_('No change'), name);
+            return;
+        }
+        if (mode === '--preview') {
+            print(_('Would convert'), name);
+            return;
+        }
         GLib.mkdir_with_parents(dest.get_path(), 0o700);
         GLib.file_set_contents(target.get_path(), data);
         file.set_attribute_string(attr, target.get_uri(), Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, null);
         print(_('Converted'), name);
+    } else if (mode === '--preview') {
+        print(custom ? _('Would restore') : _('No change'), name);
     } else if (custom) {
         Gio.Subprocess.new(["gio", "set", "-d", file.get_path(), attr],
             Gio.SubprocessFlags.NONE).wait_check(null);
@@ -99,12 +109,15 @@ function process(info) {
 }
 const files = folder.enumerate_children('standard::name,standard::type,' + attr,
     Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, null);
-let info;
+let info, failures = 0;
 while ((info = files.next_file(null))) {
     try {
         process(info);
     } catch (e) {
+        failures++;
         printerr(info.get_name(), e.message);
     }
 }
 files.close(null);
+if (failures)
+    throw new Error(_('Some shortcuts could not be processed.'));
