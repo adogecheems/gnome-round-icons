@@ -123,6 +123,32 @@ try {
     await open('repair');
     check(same(await get(key)), 'A late delete removed the regenerated PNG');
 
+    // Hold an open descriptor across eviction and replacement. It still
+    // contains a valid PNG, but the newer marker must win.
+    await open('concurrent', {limit: 1});
+    await cache.put(key, icon);
+    const entry = cache._entries.get(key);
+    const file = entry.file;
+    let resume;
+    const opened = new Promise(resolve => {
+        entry.file = {
+            read_async(priority, cancel, done) {
+                file.read_async(priority, cancel, (source, task) => {
+                    resume = () => done(source, task);
+                    resolve();
+                });
+            },
+        };
+    });
+    const pending = get(key);
+    await opened;
+    entry.file = file;
+    await cache.put(crop, icon);
+    await cache.put(key, null);
+    resume();
+    check(await pending === undefined, 'A stale read delivered an evicted PNG');
+    check(await get(key) === null, 'A stale read removed the replacement marker');
+
     await open('entries');
     for (const id of [key, crop, larger])
         await cache.put(id, icon);
@@ -139,6 +165,14 @@ try {
     await open('oversize', {limit: 10, byteLimit: bytes - 1});
     await cache.put(key, icon);
     check(await get(key) === undefined, 'Oversized entry was cached');
+
+    await open('burst', {limit: 16});
+    const keys = Array.from({length: 8}, (_, i) => String(i).repeat(64));
+    await Promise.all(keys.map(id => cache.put(id, null)));
+    const duplicates = keys.map(id => cache.put(id, icon));
+    await Promise.all([...duplicates, cache.put(key, icon)]);
+    check(same(await get(key)), 'Duplicate writes starved new cache entries');
+    check(await get(keys[0]) === null, 'Duplicate writes replaced an existing result');
 
     // A file in place of the cache directory fails even under a privileged test runner.
     const blocker = root.get_child('blocked');

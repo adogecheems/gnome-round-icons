@@ -4,9 +4,49 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
+import * as AltTab from 'resource:///org/gnome/shell/ui/altTab.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import {BaseIcon} from 'resource:///org/gnome/shell/ui/iconGrid.js';
+import {GridSearchResult, GridSearchResults, ListSearchResults} from 'resource:///org/gnome/shell/ui/search.js';
+import {WindowPreview} from 'resource:///org/gnome/shell/ui/windowPreview.js';
 import {AppIcon} from 'resource:///org/gnome/shell/ui/appDisplay.js';
+import {WorkspaceLayout} from 'resource:///org/gnome/shell/ui/workspace.js';
+
+function hookedMethods() {
+    return [BaseIcon.prototype._createIconTexture, AppIcon.prototype.getDragActor,
+        AltTab.WindowIcon.prototype._createAppIcon, AltTab.AppIcon.prototype.set_size,
+        WorkspaceLayout.prototype.addWindow];
+}
+
+function untouchedMethods() {
+    return [BaseIcon.prototype.setIconSize, WindowPreview.prototype._init,
+        GridSearchResult.prototype._init, ListSearchResults.prototype._init,
+        AltTab.WindowIcon.prototype._init];
+}
+
+function checkSearch(app, entries) {
+    const stack = [global.stage];
+    while (stack.length) {
+        const actor = stack.pop();
+        if (!(actor instanceof GridSearchResults)) {
+            stack.push(...actor.get_children());
+            continue;
+        }
+
+        const results = new ListSearchResults({appInfo: app.get_app_info()}, {});
+        results.hide();
+        actor.get_parent().add_child(results);
+        const icon = results.providerInfo.get_child().get_first_child();
+        if (!entries.has(icon))
+            throw new Error('Missed a new search provider');
+        results.destroy();
+        if (entries.has(icon))
+            throw new Error('Retained a removed search provider');
+        return;
+    }
+    throw new Error('Missing built-in applications provider');
+}
 
 async function until(ready, message) {
     for (let i = 0; i < 150; i++) {
@@ -35,9 +75,71 @@ function checkCircle(icon, inset = null) {
         throw new Error('Incorrect diameter after changing settings');
 }
 
+function checkLifetimes(app, extension) {
+    const checkReleased = actor => {
+        if (extension._icons.entries.has(actor) || extension._icons.textures._pending.has(actor) ||
+            [...extension._queue._jobs.values()].some(job =>
+                [...job.targets].some(target => target?.actor === actor)))
+            throw new Error('Retained a detached or temporary icon');
+    };
+
+    // Docks may sample an icon and discard it without calling destroy().
+    const original = app.get_app_info().get_icon();
+    for (let i = 0; i < 16; i++) {
+        const sample = app.create_icon_texture(16);
+        checkReleased(sample);
+        if (!original.equal(sample.gicon))
+            throw new Error('Modified a temporary icon');
+    }
+
+    // set_size replaces its child without destroying the previous one.
+    // Destroy the final child before it has a chance to load its texture.
+    const switcher = new AltTab.AppIcon(app);
+    switcher.set_size(51);
+    const old = switcher.icon;
+    if (!extension._icons.entries.has(old))
+        throw new Error('Missing application switcher icon');
+    switcher.set_size(53);
+    checkReleased(old);
+    const last = switcher.icon;
+    if (!extension._icons.entries.has(last))
+        throw new Error('Missing replacement switcher icon');
+    switcher.destroy();
+    checkReleased(last);
+}
+
+// A display effect may replace the child's content after Shell has loaded it.
+// The reusable texture must be the one that belonged to the rounded PNG.
+async function checkCaptureOrder(bindings, id, original, png, otherImage) {
+    const actor = new St.Icon({gicon: original, icon_size: 71});
+    global.stage.add_child(actor);
+    let loaded;
+    actor.connect_after('notify::first-child', () => {
+        const child = actor.get_first_child();
+        if (!child || actor.gicon !== png)
+            return;
+        const replace = () => {
+            if (loaded || !(child.content instanceof St.ImageContent))
+                return;
+            loaded = child.content;
+            child.content = otherImage;
+        };
+        child.connect_after('notify::content', replace);
+        replace();
+    });
+    try {
+        bindings.track(actor, id);
+        await until(() => loaded, 'Display effect did not see the loaded PNG');
+        if (bindings.textures.lookup(actor, png) !== loaded || loaded === otherImage)
+            throw new Error('Cached a display effect instead of the original texture');
+    } finally {
+        actor.destroy();
+    }
+}
+
 export default class Probe extends Extension {
     enable() {
-        this._run().then(() => console.log('ROUND_PASS shape, reuse, grid, drag, overrides, diameter, sources, disable'),
+        this._run().then(() => console.log('ROUND_PASS provider, hook scope, shape, reuse, textures, lifetime, grid, drag, overrides, diameter, sources, disable'),
             error => console.error('ROUND_FAIL', error.message, error.stack));
     }
 
@@ -46,6 +148,9 @@ export default class Probe extends Extension {
             GLib.getenv('ROUND_TEST_HOME') !== GLib.get_home_dir())
             throw new Error('Run only in the private session created by tests/shell/run.sh');
         const uuid = 'round-icons@gnome.mmoe.work';
+        const originalMethods = untouchedMethods();
+        const before = hookedMethods();
+        const symbols = Object.getOwnPropertySymbols(BaseIcon.prototype);
         const id = 'RoundFixture.desktop';
         const app = Shell.AppSystem.get_default().lookup_app(id);
         const settings = new Gio.Settings({schema_id: 'org.gnome.shell.extensions.round-icons'});
@@ -59,16 +164,52 @@ export default class Probe extends Extension {
             'Missing rounded fixture');
         const first = base.icon.gicon;
         checkCircle(first);
+        if (hookedMethods().some((method, i) => method === before[i]) ||
+            untouchedMethods().some((method, i) => method !== originalMethods[i]))
+            throw new Error('Unexpected Shell hook scope');
+        if (Object.getOwnPropertySymbols(BaseIcon.prototype).some(key => !symbols.includes(key)))
+            throw new Error('Found extra state on the Shell prototype');
+        const extension = Main.extensionManager.lookup(uuid).stateObj;
+        const {textures, entries: actors} = extension._icons;
+        const reused = actor => actor.gicon === first ||
+            actor.gicon === textures._entries.get(first)?.get(textures._key(actor))?.image;
+        const canCache = St.Icon.find_property('first-child') && base.icon.get_resource_scale;
+        if (canCache) {
+            const ready = () => !textures._pending.has(base.icon) &&
+                base.icon.get_first_child()?.content instanceof St.ImageContent;
+            await until(ready, 'The original texture never finished loading');
+        }
+        const initial = base.icon;
+        const image = initial.get_first_child()?.content;
+        if (canCache)
+            await checkCaptureOrder(extension._icons, id, original, first, image);
         base.update();
-        if (base.icon.gicon !== first)
+        if (actors.has(initial) || textures._pending.has(initial))
+            throw new Error('Retained the old grid icon');
+        if (!reused(base.icon))
             throw new Error('Same-size update discarded the cached result');
+        if (canCache && (!image.get_texture() || base.icon.gicon !== image ||
+            base.icon.get_first_child()?.content?.get_texture() !== image.get_texture()))
+            throw new Error('Same-size update did not immediately reuse the GPU texture');
+        checkLifetimes(app, extension);
+        checkSearch(app, actors);
 
         // The layout manager tries several sizes without waiting for a frame.
         for (const size of [64, 48, 32, 24, 16, 96, 64]) {
             base.setIconSize(size);
             const bounds = base._iconBin.child.get_preferred_size();
-            if (base.icon.gicon !== first || bounds.some(n => n !== size * scale))
+            if (!reused(base.icon) || bounds.some(n => n !== size * scale))
                 throw new Error(`Expected immediate reuse at ${size * scale}, got ${bounds}`);
+        }
+        if (canCache) {
+            const small = base.icon;
+            await until(() => textures.has(small, first, 64), 'Missing small texture');
+            for (const size of [96, 64]) {
+                base.setIconSize(size);
+                if (base.icon !== small || !(base.icon.gicon instanceof St.ImageContent) ||
+                    base._iconBin.child.get_preferred_size().some(n => n !== size * scale))
+                    throw new Error('Failed to resize the cached icon in place');
+            }
         }
         const source = this._item.getDragActorSource();
         await until(() => source.mapped && source.get_transformed_position().every(Number.isFinite) &&
@@ -81,7 +222,7 @@ export default class Probe extends Extension {
         settings.set_value('overrides', new GLib.Variant('a{ss}', {[id]: 'keep'}));
         await until(() => original.equal(base.icon.gicon), 'Exclusion did not restore source');
         settings.reset('overrides');
-        await until(() => first.equal(base.icon.gicon), 'Re-enabling failed to restore shape');
+        await until(() => reused(base.icon), 'Re-enabling failed to restore shape');
         settings.set_boolean('auto-size', false);
         for (const diameter of [70, 100]) {
             const previous = base.icon.gicon;
@@ -97,8 +238,8 @@ export default class Probe extends Extension {
         const file = original.get_file();
         const red = Gio.FileIcon.new(file.get_parent().get_child('red.svg'));
         const external = Gio.BytesIcon.new(new GLib.Bytes(GLib.file_get_contents(file.get_path())[1]));
-        this._file = app.create_icon_texture(48);
-        this._foreign = app.create_icon_texture(48);
+        this._file = this._item.getDragActor();
+        this._foreign = this._item.getDragActor();
         base.icon.gicon = green;
         this._file.gicon = red;
         this._foreign.gicon = external;
@@ -112,6 +253,12 @@ export default class Probe extends Extension {
         Main.extensionManager.disableExtension(uuid);
         await until(() => green.equal(base.icon.gicon) && red.equal(this._file.gicon) &&
             external.equal(this._foreign.gicon), 'Disabling failed to restore the latest sources');
+        if (untouchedMethods().some((method, i) => method !== originalMethods[i]))
+            throw new Error('An unrelated Shell method was overridden');
+        if (hookedMethods().some((method, i) => method !== before[i]))
+            throw new Error('Shell methods were not restored on disable');
+        if (actors.size || textures._pending.size || textures._lru.size || textures._bytes)
+            throw new Error('Disabling retained actors or texture cache entries');
     }
 
     disable() {

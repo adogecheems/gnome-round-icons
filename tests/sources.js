@@ -49,7 +49,9 @@ check(key !== cacheKey(a, config), 'Pixel and encoded input keys collided');
 const root = Gio.File.new_for_path(GLib.dir_make_tmp('round-sources-XXXXXX'));
 const svg = root.get_child('source.svg');
 const raster = root.get_child('source.png');
-const digest = (file, cancel = new Gio.Cancellable()) => fileKey(file.get_path(), cancel);
+const digestWatch = new ArtworkWatch(() => {});
+const digest = (file, cancel = new Gio.Cancellable()) =>
+    fileKey(file.get_path(), cancel, digestWatch, file.get_path());
 
 function writeSvg(fill) {
     const data = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">
@@ -87,9 +89,9 @@ try {
         return GLib.SOURCE_REMOVE;
     }));
     try {
-        watch.track(svg.get_path(), 'one');
-        watch.track(svg.get_path(), 'alias');
-        watch.track(raster.get_path(), 'other');
+        watch.track(svg, 'one');
+        watch.track(svg, 'alias');
+        watch.track(raster, 'other');
         writeSvg('fedcba');
         for (let i = 0; i < 40 && !changes.length; i++)
             await delay(50);
@@ -107,10 +109,7 @@ try {
     // refresh the alias, and retargeting must stop watching old artwork.
     const link = root.get_child('alias.svg');
     const intermediate = root.get_child('intermediate.svg');
-    const watchLink = () => {
-        watch.track(link.get_path(), 'linked');
-        return fileKey(link.get_path(), new Gio.Cancellable(), watch, 'linked');
-    };
+    const watchLink = () => fileKey(link.get_path(), new Gio.Cancellable(), watch, 'linked');
     try {
         intermediate.make_symbolic_link(svg.get_path(), null);
         link.make_symbolic_link(intermediate.get_basename(), null);
@@ -137,6 +136,27 @@ try {
                 alias.delete(null);
         }
     }
+    // More replacements than the directory limit should still monitor
+    // the newest file, even when each replacement has a different parent.
+    const roots = [];
+    try {
+        changes.length = 0;
+        for (let i = 0; i < 33; i++) {
+            const dir = root.get_child('dir-' + i);
+            dir.make_directory(null);
+            roots.push(dir);
+            watch.track(dir.get_child('icon.svg'), 'moving');
+        }
+        watch.track(svg, 'moving');
+        writeSvg('abcdef');
+        for (let i = 0; i < 40 && !changes.length; i++)
+            await delay(50);
+        check(changes.includes('moving'), 'Stale directory monitors exhausted the budget');
+    } finally {
+        watch.clear();
+        for (const dir of roots)
+            dir.delete(null);
+    }
     const original = await digest(raster);
     check(typeof original === 'string' && original.length > 0, 'PNG fingerprint missing');
     const cancel = new Gio.Cancellable();
@@ -149,6 +169,7 @@ try {
     GLib.file_set_contents(raster.get_path(), new Uint8Array(1024 * 1024 + 1));
     check(await digest(raster) === null, 'Oversized file read as a cacheable input');
 } finally {
+    digestWatch.clear();
     for (const file of [svg, raster]) {
         if (file.query_exists(null))
             file.delete(null);

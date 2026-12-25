@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-export const schemaId = 'org.gnome.shell.extensions.round-icons';
+export const modes = ['auto', 'fit', 'crop'];
 export const samples = ['org.gnome.Calculator', 'org.gnome.Settings',
     'org.gnome.clocks', 'org.gnome.Nautilus', 'org.gnome.Calendar',
     'org.gnome.TextEditor', 'org.gnome.SystemMonitor'];
@@ -7,7 +7,7 @@ export const samples = ['org.gnome.Calculator', 'org.gnome.Settings',
 export function options(settings) {
     const overrides = settings.get_value('overrides').deepUnpack();
     for (const [id, rule] of Object.entries(overrides)) {
-        if (!['auto', 'fit', 'crop', 'keep'].includes(rule))
+        if (rule !== 'keep' && !modes.includes(rule))
             delete overrides[id];
     }
     return {
@@ -19,6 +19,8 @@ export function options(settings) {
 
 export function themeDiameter(ratios) {
     const valid = ratios.filter(v => v >= 0.65 && v <= 1).sort((a, b) => a - b);
-    return valid.length < 3 ? 0.85 : Math.max(0.74, Math.min(0.98,
-        valid[Math.floor(valid.length / 2)]));
+    if (valid.length < 3)
+        return 0.85;
+    const median = valid[Math.floor(valid.length / 2)];
+    return Math.max(0.74, Math.min(0.98, median));
 }

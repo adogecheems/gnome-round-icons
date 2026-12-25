@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
+import {ByteCache} from './cache.js';
 
 // Overlap native I/O but start at most one job per idle dispatch. A job is
 // shared by all actors with the same input and rendering options. Only
@@ -10,12 +11,9 @@ export class IconQueue {
         concurrency = 1} = {}) {
         this._load = load;
         this._apply = apply;
-        this._limit = limit;
-        this._byteLimit = byteLimit;
-        this._bytes = 0;
         this._timeout = timeout;
-        this._concurrency = Math.max(1, Math.trunc(concurrency) || 1);
-        this._results = new Map();
+        this._concurrency = concurrency;
+        this._results = new ByteCache(limit, byteLimit);
         this._jobs = new Map();
         this._delivering = new Set();
         this._orphans = new Set();
@@ -23,13 +21,22 @@ export class IconQueue {
         this._active = 0;
     }
 
+    dispose() {
+        this._load = this._apply = null;
+        this.clear();
+    }
+
+    clear() {
+        // Cancellation callbacks can immediately submit the next generation.
+        this._results.clear();
+        this.cancelPending();
+    }
+
     add(key, request, target, identity = key) {
         if (!this._load)
             return;
         const result = this._results.get(key);
         if (result) {
-            this._results.delete(key);
-            this._results.set(key, result);
             this._deliver(target, result.value);
             return;
         }
@@ -37,10 +44,11 @@ export class IconQueue {
         if (!job) {
             job = {key, request, identity, targets: new Set()};
             this._jobs.set(key, job);
-        } else
+            this._schedule();
+        } else {
             this._orphans.delete(job);
+        }
         job.targets.add(target);
-        this._schedule();
     }
 
     remove(key, target) {
@@ -53,13 +61,72 @@ export class IconQueue {
         const job = this._jobs.get(key);
         if (!job || !job.targets.delete(target) || job.targets.size)
             return;
+        if (!job.cancel) {
+            this._jobs.delete(key);
+            return;
+        }
         // Shell can destroy and recreate an actor in the same frame.
         // Give its replacement one idle turn to claim native work.
-        if (job.cancel)
-            this._orphans.add(job);
-        else
-            this._detach(job);
+        this._orphans.add(job);
         this._schedule();
+    }
+
+    _hasWork() {
+        return this._orphans.size > 0 ||
+            (this._active < this._concurrency && this._jobs.size > this._active);
+    }
+
+    _schedule() {
+        if (this._idle || !this._hasWork())
+            return;
+        const source = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            if (this._orphans.size)
+                this._cancelJobs(this._orphans);
+            if (this._idle === source && this._active < this._concurrency) {
+                for (const job of this._jobs.values()) {
+                    if (!job.cancel) {
+                        this._start(job);
+                        break;
+                    }
+                }
+            }
+            // A synchronous completion may already have cancelled this
+            // source and scheduled another one for a different theme.
+            if (this._idle !== source)
+                return GLib.SOURCE_REMOVE;
+            if (this._hasWork())
+                return GLib.SOURCE_CONTINUE;
+            this._idle = 0;
+            return GLib.SOURCE_REMOVE;
+        });
+        this._idle = source;
+    }
+
+    cancelPending() {
+        if (this._idle)
+            GLib.Source.remove(this._idle);
+        this._idle = 0;
+        this._cancel(() => true);
+    }
+
+    async _start(job) {
+        this._active++;
+        job.cancel = new Gio.Cancellable();
+        const finish = (value, cacheable = true) => this._finish(job, value, cacheable);
+        job.timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, this._timeout, () => {
+            job.timer = 0;
+            finish(null, false);
+            job.cancel.cancel();
+            return GLib.SOURCE_REMOVE;
+        });
+        try {
+            // The loader may start a native encoder and return before finish().
+            await this._load(job.request, job.cancel, finish);
+        } catch (error) {
+            if (!(error instanceof GLib.Error))
+                console.error('Round Icons: loading an icon failed', error);
+            finish(null, false);
+        }
     }
 
     _detach(job) {
@@ -71,93 +138,36 @@ export class IconQueue {
             this._active--;
     }
 
-    _deliver(target, result) {
-        try {
-            this._apply(target, result);
-        } catch (error) {
-            console.debug(`Round Icons: ${error.message}`);
+    _finish(job, value, cacheable) {
+        if (this._jobs.get(job.key) !== job)
+            return;
+        this._detach(job);
+        if (cacheable) {
+            const size = value instanceof Gio.BytesIcon ? value.get_bytes().get_size() : 0;
+            this._results.set(job.key, {value, size, identity: job.identity});
         }
+        this._delivering.add(job);
+        for (const target of job.targets)
+            this._deliver(target, value, cacheable);
+        this._delivering.delete(job);
+        job.targets.clear();
+        this._schedule();
     }
 
-    _schedule() {
-        if (!this._load || this._idle)
-            return;
-        if (!this._orphans.size && (this._active >= this._concurrency || this._jobs.size === this._active))
-            return;
-        this._idle = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
-            this._idle = 0;
-            if (this._orphans.size)
-                this._cancelJobs(this._orphans);
-            if (this._active >= this._concurrency)
-                return GLib.SOURCE_REMOVE;
-            for (const job of this._jobs.values()) {
-                if (!job.cancel) {
-                    this._start(job);
-                    this._schedule();
-                    break;
-                }
-            }
-            return GLib.SOURCE_REMOVE;
-        });
-    }
-
-    _store(job, value) {
-        const bytes = value instanceof Gio.BytesIcon ? value.get_bytes().get_size() : 0;
-        // One oversized result should not evict the entire working set.
-        if (this._limit < 1 || bytes > this._byteLimit)
-            return;
-        while (this._results.size >= this._limit || this._bytes + bytes > this._byteLimit)
-            this._evict(this._results.keys().next().value);
-        this._results.set(job.key, {value, bytes, identity: job.identity});
-        this._bytes += bytes;
-    }
-
-    _evict(key) {
-        this._bytes -= this._results.get(key).bytes;
-        this._results.delete(key);
-    }
-
-    _start(job) {
-        this._active++;
-        job.cancel = new Gio.Cancellable();
-        const finish = (result, cache = true) => {
-            if (this._jobs.get(job.key) !== job)
-                return;
-            this._detach(job);
-            if (cache)
-                this._store(job, result);
-            this._delivering.add(job);
-            for (const target of job.targets)
-                this._deliver(target, result);
-            this._delivering.delete(job);
-            job.targets.clear();
-            this._schedule();
-        };
-        job.timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, this._timeout, () => {
-            job.timer = 0;
-            finish(null, false);
-            job.cancel.cancel();
-            return GLib.SOURCE_REMOVE;
-        });
-        const failed = error => {
-            if (this._jobs.get(job.key) === job) {
-                console.debug(`Round Icons: ${error.message}`);
-                finish(null, false);
-            }
-        };
+    // A failing target must not strand the rest of a shared batch.
+    _deliver(target, value, cacheable = true) {
         try {
-            this._load(job.request, job.cancel, finish)?.catch?.(failed);
+            this._apply(target, value, cacheable);
         } catch (error) {
-            failed(error);
+            console.error('Round Icons: applying an icon failed', error);
         }
     }
 
     invalidate(identities) {
-        for (const [key, result] of this._results) {
-            if (identities.has(result.identity))
-                this._evict(key);
-        }
-        this._cancel(job => identities.has(job.identity));
+        const matches = item => identities.has(item.identity);
+        this._results.deleteIf(matches);
+        this._cancel(matches);
+        this._schedule();
     }
 
     _cancel(matches) {
@@ -165,15 +175,16 @@ export class IconQueue {
             if (matches(batch))
                 batch.targets.clear();
         }
-        this._cancelJobs([...this._jobs.values()].filter(matches));
-        this._schedule();
+        this._cancelJobs(this._jobs.values(), matches);
     }
 
-    _cancelJobs(jobs) {
+    _cancelJobs(jobs, matches = null) {
         // Detach the entire generation before cancellation. A native
         // callback may re-enter and submit a replacement with the same key.
         const tokens = [];
         for (const job of jobs) {
+            if (matches && !matches(job))
+                continue;
             this._detach(job);
             job.targets.clear();
             if (job.cancel)
@@ -181,19 +192,5 @@ export class IconQueue {
         }
         for (const token of tokens)
             token.cancel();
-    }
-
-    cancelPending() {
-        if (this._idle)
-            GLib.Source.remove(this._idle);
-        this._idle = 0;
-        this._cancel(() => true);
-    }
-
-    dispose() {
-        this._load = this._apply = null;
-        this.cancelPending();
-        this._results.clear();
-        this._bytes = 0;
     }
 }

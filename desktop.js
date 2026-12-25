@@ -6,7 +6,7 @@ import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
 import Gdk from 'gi://Gdk?version=4.0';
 import GdkPixbuf from 'gi://GdkPixbuf';
-import {schemaId, options, samples, themeDiameter} from './options.js';
+import {options, samples, themeDiameter} from './options.js';
 import {measure} from './outline.js';
 import {render} from './render.js';
 
@@ -44,6 +44,8 @@ if (mode !== '--restore') {
     const schemas = root.get_child('schemas');
     const source = Gio.SettingsSchemaSource.new_from_directory(schemas.get_path(),
         Gio.SettingsSchemaSource.get_default(), false);
+    const [, data] = root.get_child('metadata.json').load_contents(null);
+    const schemaId = JSON.parse(new TextDecoder().decode(data))['settings-schema'];
     config = options(new Gio.Settings({settings_schema: source.lookup(schemaId, false)}));
     if (!config.diameter) {
         const ratios = [];
@@ -91,16 +93,15 @@ function process(info) {
     }
     const icon = mode === '--restore' ? null : convert(file);
     if (icon) {
-        const data = icon.get_bytes().get_data();
-        const hash = GLib.compute_checksum_for_data(GLib.ChecksumType.SHA256, data);
+        const bytes = icon.get_bytes();
+        const hash = GLib.compute_checksum_for_bytes(GLib.ChecksumType.SHA256, bytes);
         const target = dest.get_child(hash + '.png');
         // Check the file as well as the metadata before declaring a hit.
         // A truncated PNG must be repaired even if its URI hasn't changed.
         const stat = target.query_exists(null) && target.query_info('standard::size,standard::type',
             Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, null);
         const ready = stat && stat.get_file_type() === Gio.FileType.REGULAR &&
-            stat.get_size() === data.length &&
-            icon.get_bytes().equal(new GLib.Bytes(GLib.file_get_contents(target.get_path())[1]));
+            stat.get_size() === bytes.get_size() && bytes.equal(target.load_bytes(null)[0]);
         if (current?.equal(target) && ready) {
             print(_('No change'), name);
             return;
@@ -111,14 +112,15 @@ function process(info) {
         }
         if (!ready) {
             GLib.mkdir_with_parents(dest.get_path(), 0o700);
-            GLib.file_set_contents(target.get_path(), data);
+            GLib.file_set_contents(target.get_path(), bytes.get_data());
         }
         file.set_attribute_string(attr, target.get_uri(), Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, null);
         print(_('Converted'), name);
     } else if (mode === '--preview') {
         print(custom ? _('Would restore') : _('No change'), name);
     } else if (custom) {
-        Gio.Subprocess.new(["gio", "set", "-d", file.get_path(), attr],
+        // GJS cannot unset a file attribute with Gio.FileAttributeType.INVALID.
+        Gio.Subprocess.new(['gio', 'set', '-n', '-d', file.get_path(), attr],
             Gio.SubprocessFlags.NONE).wait_check(null);
         print(_('Restored'), name);
     }

@@ -41,132 +41,203 @@ export function io(object, operation, ...args) {
     });
 }
 
+// LRU entries carry the size of the payload in bytes. Clearing an index
+// on shutdown releases memory, whereas eviction also removes the disk file.
+export class ByteCache {
+    constructor(limit, byteLimit, onEvict = null) {
+        this._items = new Map();
+        this._limit = limit;
+        this._byteLimit = byteLimit;
+        this._onEvict = onEvict;
+        this._bytes = 0;
+    }
+
+    has(key) {
+        return this._items.has(key);
+    }
+
+    get(key) {
+        const item = this._items.get(key);
+        if (item) {
+            this._items.delete(key);
+            this._items.set(key, item);
+        }
+        return item;
+    }
+
+    set(key, item) {
+        this.delete(key);
+        if (this._limit < 1 || item.size > this._byteLimit) {
+            this._onEvict?.(item);
+            return;
+        }
+        while (this._items.size >= this._limit || this._bytes + item.size > this._byteLimit)
+            this.delete(this._items.keys().next().value);
+        this._items.set(key, item);
+        this._bytes += item.size;
+    }
+
+    delete(key) {
+        const item = this._items.get(key);
+        if (!item)
+            return;
+        this._items.delete(key);
+        this._bytes -= item.size;
+        this._onEvict?.(item);
+    }
+
+    deleteIf(matches) {
+        for (const [key, item] of this._items) {
+            if (matches(item))
+                this.delete(key);
+        }
+    }
+
+    clear() {
+        this._items.clear();
+        this._bytes = 0;
+    }
+}
+
+// A read-only cache or a missing icon must not prevent rendering.
+// Report programming errors rather than silently treating them as misses.
+export function ioFailure(error) {
+    if (!(error instanceof Gio.IOErrorEnum))
+        console.error(error);
+}
+
+// One byte beyond the expected length catches files that grew after stat
+// without reading arbitrary amounts of data into the Shell process.
+export async function readExact(file, size, cancel) {
+    const stream = await io(file, 'read', GLib.PRIORITY_DEFAULT, cancel);
+    try {
+        const bytes = await io(stream, 'read_bytes', size + 1, GLib.PRIORITY_DEFAULT, cancel);
+        return bytes.get_size() === size ? bytes : null;
+    } finally {
+        io(stream, 'close', LOW, null).catch(ioFailure);
+    }
+}
+
 export class DiskCache {
     constructor(directory, {limit = 512, byteLimit = 24 * 1024 * 1024} = {}) {
         this._dir = directory;
-        this._limit = limit;
-        this._byteLimit = byteLimit;
-        this._bytes = 0;
-        this._entries = new Map();
+        this._byteLimit = Math.min(MAX_FILE, byteLimit);
+        this._entries = new ByteCache(limit, byteLimit, item => this._delete(item.file));
         this._writing = new Set();
         this._deleting = new Map();
         this._cancel = new Gio.Cancellable();
-        this.ready = this._open().catch(() => false);
+        this.ready = this._open().catch(error => {
+            ioFailure(error);
+            return false;
+        });
+    }
+
+    dispose() {
+        this._cancel.cancel();
+        this._entries.clear();
+        this._writing.clear();
+        this._deleting.clear();
     }
 
     async _open() {
+        const flags = Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS;
+        const priority = GLib.PRIORITY_DEFAULT;
         try {
-            await io(this._dir, 'make_directory', GLib.PRIORITY_DEFAULT, this._cancel);
+            await io(this._dir, 'make_directory', priority, this._cancel);
         } catch (error) {
-            if (!error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.EXISTS))
+            if (!(error instanceof Gio.IOErrorEnum) || error.code !== Gio.IOErrorEnum.EXISTS)
                 throw error;
         }
-        const flags = Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS;
-        const info = await io(this._dir, 'query_info', 'standard::type', flags, GLib.PRIORITY_DEFAULT, this._cancel);
+        const info = await io(this._dir, 'query_info', 'standard::type', flags, priority, this._cancel);
         if (info.get_file_type() !== Gio.FileType.DIRECTORY)
             return false;
+
         const files = await io(this._dir, 'enumerate_children',
-            'standard::name,standard::type,standard::size,time::modified', flags, GLib.PRIORITY_DEFAULT, this._cancel);
+            'standard::name,standard::type,standard::size,time::modified', flags, priority, this._cancel);
         const entries = [];
         try {
             while (!this._cancel.is_cancelled()) {
-                const batch = await io(files, 'next_files', 64, GLib.PRIORITY_DEFAULT, this._cancel);
+                const batch = await io(files, 'next_files', 64, priority, this._cancel);
                 if (!batch.length)
                     break;
                 for (const item of batch) {
-                    const name = item.get_name();
-                    const match = ENTRY.exec(name) ?? ORIGINAL.exec(name);
-                    if (!match || item.get_file_type() !== Gio.FileType.REGULAR)
-                        continue;
-                    const size = item.get_size(), file = this._dir.get_child(name);
-                    if (size > MAX_FILE || (match[2] ? !size : size !== 1)) {
-                        this._delete(file);
-                        continue;
-                    }
-                    entries.push({key: match[1], hash: match[2], ratio: match[3] === 'ratio', file, size,
-                        time: item.get_attribute_uint64('time::modified')});
+                    const entry = this._parse(item);
+                    if (entry)
+                        entries.push(entry);
                 }
             }
         } finally {
-            await io(files, 'close', GLib.PRIORITY_DEFAULT, null);
+            await io(files, 'close', priority, null);
         }
         if (this._cancel.is_cancelled())
             return false;
         entries.sort((a, b) => a.time - b.time);
         for (const item of entries)
-            this._insert(item);
+            this._entries.set(item.key, item);
         return true;
     }
 
-    _delete(file) {
-        // A repaired PNG may have the same name as the damaged file.
-        // Never let a pending unlink race its replacement.
-        const name = file.get_basename();
-        if (!this._deleting.has(name)) {
-            const removed = io(file, 'delete', LOW, this._cancel)
-                .catch(() => {}).finally(() => this._deleting.delete(name));
-            this._deleting.set(name, removed);
+    _parse(item) {
+        const name = item.get_name();
+        const match = ENTRY.exec(name) ?? ORIGINAL.exec(name);
+        if (!match || item.get_file_type() !== Gio.FileType.REGULAR)
+            return null;
+        const size = item.get_size();
+        const file = this._dir.get_child(name);
+        if (size > this._byteLimit || (match[2] ? !size : size !== 1)) {
+            this._delete(file);
+            return null;
         }
+        return {key: match[1], hash: match[2], ratio: match[3] === 'ratio', file, size,
+            time: item.get_attribute_uint64('time::modified')};
     }
 
-    _drop(item) {
-        this._entries.delete(item.key);
-        this._bytes -= item.size;
-        this._delete(item.file);
+    _delete(file) {
+        // A repaired PNG can have the same name as the damaged file.
+        // A writer waits for this unlink before replacing the file.
+        const name = file.get_basename();
+        if (this._deleting.has(name))
+            return;
+        const removal = io(file, 'delete', LOW, this._cancel)
+            .catch(ioFailure)
+            .finally(() => this._deleting.delete(name));
+        this._deleting.set(name, removal);
     }
 
-    _insert(item) {
-        const previous = this._entries.get(item.key);
-        if (previous)
-            this._drop(previous);
-        this._entries.set(item.key, item);
-        this._bytes += item.size;
-        while (this._entries.size > this._limit || this._bytes > this._byteLimit)
-            this._drop(this._entries.values().next().value);
-    }
-
+    // undefined means a miss. null means the original artwork is intentional.
     async get(key, cancel, sample = false) {
-        // A partially scanned directory can turn every early lookup into a miss.
-        if (!await this.ready || cancel.is_cancelled() || this._cancel.is_cancelled())
+        if (!await this.ready || cancel.is_cancelled())
             return undefined;
         const item = this._entries.get(key);
         if (!item)
             return undefined;
-        this._entries.delete(key);
-        this._entries.set(key, item);
         if (!item.hash)
             return null;
         if (sample !== item.ratio || (sample && item.size > 32)) {
-            this._drop(item);
+            this._entries.delete(key);
             return undefined;
         }
-        let stream;
-        try {
-            stream = await io(item.file, 'read', GLib.PRIORITY_DEFAULT, cancel);
-            // Limit reads even if the file grew after enumeration.
-            const bytes = await io(stream, 'read_bytes', item.size + 1, GLib.PRIORITY_DEFAULT, cancel);
-            if (!cancel.is_cancelled() && !this._cancel.is_cancelled() && bytes.get_size() === item.size &&
-                GLib.compute_checksum_for_bytes(SHA256, bytes) === item.hash) {
-                if (!sample)
-                    return Gio.BytesIcon.new(bytes);
-                const value = Number(new TextDecoder().decode(bytes.get_data()));
-                if (value >= 0 && value <= 2)
-                    return value;
-            }
-        } catch {
-            // A miss or unreadable file always falls back to rendering.
-        } finally {
-            if (stream)
-                io(stream, 'close', LOW, null).catch(() => {});
+
+        const bytes = await readExact(item.file, item.size, cancel).catch(ioFailure);
+        // Another request may have evicted or repaired this key during I/O.
+        if (cancel.is_cancelled() || this._entries.get(key) !== item)
+            return undefined;
+        if (bytes && GLib.compute_checksum_for_bytes(SHA256, bytes) === item.hash) {
+            if (!sample)
+                return Gio.BytesIcon.new(bytes);
+            const text = new TextDecoder().decode(bytes.get_data());
+            const value = Number(text);
+            if (value >= 0 && value <= 2 && String(value) === text)
+                return value;
         }
-        if (!cancel.is_cancelled() && !this._cancel.is_cancelled() && this._entries.get(key) === item)
-            this._drop(item);
+        this._entries.delete(key);
         return undefined;
     }
 
     async put(key, icon) {
-        if (this._cancel.is_cancelled() || this._entries.has(key) ||
-            this._writing.has(key) || this._writing.size >= 8)
+        // Existing entries must not occupy write slots. Startup may add
+        // more entries while we wait for the index.
+        if (this._entries.has(key) || this._writing.has(key) || this._writing.size >= 8)
             return;
         this._writing.add(key);
         try {
@@ -176,28 +247,25 @@ export class DiskCache {
             const bytes = ratio ? new GLib.Bytes(new TextEncoder().encode(String(icon)))
                 : icon ? icon.get_bytes() : new GLib.Bytes(Uint8Array.of(1));
             const size = bytes.get_size();
-            if (size > Math.min(MAX_FILE, this._byteLimit))
+            if (size > this._byteLimit)
                 return;
             const hash = ratio || icon ? GLib.compute_checksum_for_bytes(SHA256, bytes) : null;
             const name = hash ? `${key}-${hash}.${ratio ? 'ratio' : 'png'}` : `${key}.original`;
             const pending = this._deleting.get(name);
-            if (pending)
+            if (pending) {
                 await pending;
+                if (this._cancel.is_cancelled())
+                    return;
+            }
             const file = this._dir.get_child(name);
             const flags = Gio.FileCreateFlags.PRIVATE | Gio.FileCreateFlags.REPLACE_DESTINATION;
             await io(file, 'replace_contents_bytes', bytes, null, false, flags, this._cancel);
             if (!this._cancel.is_cancelled())
-                this._insert({key, hash, ratio, file, size});
-        } catch {
-            // Rendering also works on a full or read-only filesystem.
+                this._entries.set(key, {hash, ratio, file, size});
+        } catch (error) {
+            ioFailure(error);
         } finally {
             this._writing.delete(key);
         }
-    }
-
-    dispose() {
-        this._cancel.cancel();
-        this._entries.clear();
-        this._bytes = 0;
     }
 }

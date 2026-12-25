@@ -73,18 +73,21 @@ gjs -m "$tool" --preview
 
 相同图标和规则共用一个任务，最多同时加载两项。PNG 编码在后台完成。主题或缩放变化会取消过期任务，单个任务超过 4 秒时保留原图。应用更新图标时会重新判断轮廓，停用时还原最新原图。
 
+- **窗口预览**在进入概览时直接复用匹配的纹理。如果纹理还没准备好，GNOME 会先显示原图，等进入动画结束再处理。提前关闭预览会取消尚未开始的任务。
+- **显示**沿用 GNOME 的原生图标控件。在支持的 Shell 版本上，扩展额外缓存最多 256 份纹理，像素数据预算为 16 MiB。调整网格大小时，如果已有对应图片、尺寸和缩放比例的纹理，标准应用图标就能原地缩放。其他情况仍由 GNOME 按新尺寸创建图标。更换图标主题或停用扩展会清空纹理缓存。
 - **内存缓存**最多保留 256 个处理结果，PNG 数据上限为 12 MiB。切换处理方式或直径时可复用最近解码的 128 张原图，像素数据上限为 16 MiB。
 - **磁盘缓存**保存主题和系统图标目录里的转换结果、保留原图标记及直径样本。重新登录后会核对原图内容、输出尺寸、处理方式、直径与算法版本。主题通过符号链接引用图标时，也会监视链接目标。普通本地文件只在内存中处理。
 - **清理缓存**时先停用扩展，再删除 `~/.cache/round-icons@gnome.mmoe.work/`。若设置了 `XDG_CACHE_HOME`，缓存位于该目录下。最多保存 512 条记录，文件内容合计不超过 24 MiB。桌面快捷方式工具生成的 PNG 单独保存，请用该工具还原。
 
 ## 运行测试
 
-在仓库根目录运行以下命令。前五组测试需要 GJS 和 GdkPixbuf。最后一项使用无头 GNOME Shell、Bash、D-Bus 和 unzip，在独立会话中验证安装包、网格尺寸、拖放动画、图标换源、规则切换和停用恢复。
+在仓库根目录运行以下命令。前六组测试需要 GJS 和 GdkPixbuf。最后一项使用无头 GNOME Shell、Bash、D-Bus 和 unzip，在独立会话中验证安装包、网格尺寸、拖放动画、图标换源、规则切换和停用恢复。
 
 ```sh
 gjs -m tests/regression.js
 gjs -m tests/render-edge.js
 gjs -m tests/queue.js
+gjs -m tests/bindings.js
 gjs -m tests/cache.js
 gjs -m tests/sources.js
 tests/shell/run.sh
@@ -93,5 +96,7 @@ tests/shell/run.sh
 ## 从源码打包
 
 安装 GNOME Shell 命令行工具、GLib 工具和 GNU gettext，在仓库根目录运行 `./build.sh`。运行 `./build.sh ego` 可生成不含桌面工具的 GNOME Extensions 提交包。安装时只需使用仓库根目录下的 `round-icons@gnome.mmoe.work.shell-extension.zip`。构建会覆盖同名文件。
+
+[维护说明](docs/maintenance.md)涵盖图标处理流程、缓存失效、停用清理和提交前的维护责任。
 
 代码采用 [GPL-2.0-or-later](COPYING) 许可。示例中的应用图标与商标归各自权利人所有。

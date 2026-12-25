@@ -73,18 +73,21 @@ The extension measures the outline on a thumbnail capped at 80 pixels on its lon
 
 Matching requests share a task, with up to two loads in progress. PNG encoding runs in the background. Theme or scale changes cancel obsolete work. A task that exceeds four seconds falls back to the original icon. The extension detects changes to app artwork and restores the latest source when disabled.
 
+- **Window previews** use a matching texture immediately when you open the overview. If no texture is ready, GNOME displays the original icon first. Processing starts after the transition, and closing the preview cancels queued work.
+- **Display** uses the native GNOME icon. On supported Shell versions, a separate cache keeps up to 256 textures with a 16 MiB pixel budget. Standard grid icons can resize in place when the artwork, size and scale match a ready texture. Otherwise GNOME creates the icon at the requested size. Changing the icon theme or disabling the extension clears this cache.
 - **Memory** holds up to 256 results and 12 MiB of encoded PNG data. A separate cache of up to 128 decoded sources and 16 MiB of pixels allows reuse across modes and diameters.
 - **Disk** holds rendered icons, markers for unchanged icons and diameter samples for theme artwork and system icon directories. After sign-in, the extension checks artwork content, size, mode, diameter and algorithm version. It watches both theme symlinks and their targets. Ordinary local files stay in memory.
 - **To clear the cache**, disable the extension and remove `~/.cache/round-icons@gnome.mmoe.work/`. This directory respects `XDG_CACHE_HOME`. It holds up to 512 entries and 24 MiB of file contents. The desktop tool stores its output separately. Use that tool to restore shortcuts.
 
 ## Tests
 
-Run the following from the repository root. The first five suites require GJS and GdkPixbuf. The last test runs the package in a private headless GNOME Shell with Bash, D-Bus and unzip. It checks grid sizing, drag animations, source updates, rule changes and cleanup on disable.
+Run the following from the repository root. The first six suites require GJS and GdkPixbuf. The last test runs the package in a private headless GNOME Shell with Bash, D-Bus and unzip. It checks grid sizing, drag animations, source updates, rule changes and cleanup on disable.
 
 ```sh
 gjs -m tests/regression.js
 gjs -m tests/render-edge.js
 gjs -m tests/queue.js
+gjs -m tests/bindings.js
 gjs -m tests/cache.js
 gjs -m tests/sources.js
 tests/shell/run.sh
@@ -93,5 +96,7 @@ tests/shell/run.sh
 ## Build from source
 
 Install the GNOME Shell command-line tools, GLib tools and GNU gettext. Run `./build.sh` from the repository root or `./build.sh ego` for the GNOME Extensions package without the desktop tool. Use only `round-icons@gnome.mmoe.work.shell-extension.zip` from the repository root. The build replaces earlier archives with the same names.
+
+See the [maintenance notes](docs/maintenance.md#maintenance-notes) for icon processing, cache invalidation, cleanup and maintainer responsibilities before submission.
 
 Code is licensed under [GPL-2.0-or-later](COPYING). The app icons and trademarks in the previews belong to their respective owners.
