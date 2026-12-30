@@ -103,6 +103,8 @@ function setup() {
         },
     };
     const icons = new IconBindings(queue, textures, (entry, icon) => {
+        if (queue.calibrating)
+            return;
         const identity = iconKey(icon);
         if (identity && !queue.keep)
             icons.submit(entry, identity, {icon, identity});
@@ -139,13 +141,13 @@ for (const icon of [original, local]) {
     check(inputs.length === 1 && actor.writes === 1, 'Re-entered a synchronous result');
     check(icons.originalIcon(actor) === icon && actor.gicon === png, 'Lost original icon');
     icons.refresh();
-    check(actor.writes === 1, 'Redundant display write');
+    check(actor.writes === 1 && inputs.length === 1, 'Repeated a finished decision');
     queue.keep = true;
-    icons.refresh();
+    icons.refresh(entry => entry.id === 'app');
     check(!icons.textures.pending.has(actor), 'Keep left its old texture capture active');
-    check(actor.gicon === icon && !icons._index.size, 'Keep did not restore the original');
+    check(actor.gicon === icon && icons._index.get('app').value === null, 'Keep did not restore the original');
     queue.keep = false;
-    icons.refresh();
+    icons.refresh(entry => entry.id === 'app');
     check(actor.gicon === png, 'Shape could not be reapplied');
     actor.gicon = replacement;
     check(icons.originalIcon(actor) === replacement && actor.gicon === png, 'Source replacement ignored');
@@ -205,7 +207,7 @@ for (const arrive of [true, false]) {
     const actor = new FakeIcon(original);
     icons.track(actor, 'app');
     finish([...pending][0]);
-    icons.refresh();
+    icons.artworkChanged(new Set([iconKey(original)]));
     actor._icon = replacement;
     if (arrive)
         finish([...pending][0], second);
@@ -282,6 +284,7 @@ for (const arrive of [true, false]) {
     updated.destroy();
     check(icons._index.size === 128 && !icons._index.has('first'), 'Preview index grew unbounded');
     queue.sync = false;
+    icons.artworkChanged(new Set([iconKey(original)]));
     const timeout = new FakeIcon(original);
     icons.track(timeout, 'last');
     finish([...pending][0], null, false);
@@ -301,14 +304,77 @@ for (const arrive of [true, false]) {
     icons.track(first, 'circle');
     finish([...pending][0], null);
     first.destroy();
+    const grid = new FakeIcon(Gio.ThemedIcon.new('original'));
+    icons.track(grid, 'circle');
+    icons.refresh();
+    check(icons.canResize(grid, 96, original) && !icons.canResize(grid, 96, replacement),
+        'Native sizing did not use a matching keep decision');
+    check(inputs.length === 1 && !grid.writes && !pending.size, 'Rebuilt an unchanged circle');
+    grid.destroy();
     const preview = new FakeIcon(original);
     const previews = new Previews();
     icons.track(preview, 'circle', previews);
     check(!previews.size && inputs.length === 1 && !preview.writes, 'Repeated a keep-original decision');
     icons.artworkChanged(new Set([iconKey(original)]));
     check(pending.size === 1 && inputs.length === 2, 'Missed a change to an unchanged circle');
+    check(!icons.canResize(preview, 96, original), 'Resized during source invalidation');
     finish([...pending][0], png);
+    check(!icons.canResize(preview, 96, original), 'Resized a PNG without a ready texture');
     check(preview.gicon === png, 'Kept an outdated original after invalidation');
+    close();
+}
+
+// Rebuilding another location or first using a new size reuses the PNG.
+// Edits to an unrelated rule or source must leave this decision intact.
+{
+    const {icons, textures, queue, inputs, close} = setup();
+    queue.sync = true;
+    const first = new FakeIcon(original);
+    icons.track(first, 'known');
+    first.destroy();
+    icons.artworkChanged(new Set([iconKey(replacement)]));
+    icons.refresh(entry => entry.id === 'other');
+    const previews = new Previews();
+    const grid = new FakeIcon(original);
+    const preview = new FakeIcon(original);
+    icons.track(grid, 'known');
+    icons.track(preview, 'known', previews);
+    check(inputs.length === 1 && !previews.size, 'Queued cached PNGs again');
+    check(grid.gicon === png && preview.gicon === png, 'Delayed a cached PNG until after first paint');
+    check(textures.pending.size === 2, 'Missing captures for new sizes');
+    icons.refresh();
+    check(inputs.length === 1 && grid.writes === 1 && preview.writes === 1, 'Repainted a stable icon');
+    queue.keep = true;
+    icons.refresh(entry => entry.id === 'known');
+    check(!textures.pending.size && grid.gicon === original && preview.gicon === original,
+        'The new keep rule missed a location');
+    const kept = new FakeIcon(original);
+    icons.track(kept, 'known', previews);
+    check(!previews.size && !kept.writes && icons.canResize(kept, 96, original),
+        'Explicit keep caused conversion or unnecessary scheduling');
+    kept._icon = replacement;
+    check(!icons.canResize(kept, 96, original), 'Resized an externally changed actor');
+    kept.gicon = replacement;
+    check(!icons.canResize(kept, 96, replacement), 'Resized a dynamic replacement');
+    close();
+}
+
+// Calibration can briefly gate new requests while an old one is in flight.
+{
+    const {icons, queue, pending, inputs, finish, close} = setup();
+    const actor = new FakeIcon(original);
+    icons.track(actor, 'calibration');
+    const [stale] = pending;
+    queue.calibrating = true;
+    actor.gicon = replacement;
+    check(!pending.size && inputs.length === 1, 'Kept a target from the previous source');
+    finish(stale);
+    check(actor.gicon === replacement && actor.writes === 1, 'Applied a stale result during sizing');
+    queue.calibrating = false;
+    icons.refresh();
+    check(inputs.length === 2 && inputs.at(-1) === replacement, 'Lost the replacement after sizing');
+    finish([...pending][0], null, false);
+    check(!icons.canResize(actor, 64, replacement), 'A failed decision authorized resizing');
     close();
 }
 

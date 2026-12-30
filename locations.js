@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import {InjectionManager} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as AltTab from 'resource:///org/gnome/shell/ui/altTab.js';
-import {AppIcon, FolderIcon} from 'resource:///org/gnome/shell/ui/appDisplay.js';
+import {AppDisplay, AppIcon, FolderIcon} from 'resource:///org/gnome/shell/ui/appDisplay.js';
 import {BaseIcon} from 'resource:///org/gnome/shell/ui/iconGrid.js';
 import {GridSearchResult, GridSearchResults, ListSearchResults} from 'resource:///org/gnome/shell/ui/search.js';
 import {WindowPreview} from 'resource:///org/gnome/shell/ui/windowPreview.js';
@@ -17,6 +18,33 @@ export function createLocations(icons) {
     const previews = new PreviewQueue();
     const hooks = new InjectionManager();
     const providers = new Set();
+
+    let view;
+    let idle = 0;
+
+    // Let St initialize the grid's own icons during idle time, using
+    // Shell's size and style. Never replace an icon that already exists.
+    function prepareGrid() {
+        if (idle)
+            return;
+        let i = 0;
+        idle = GLib.idle_add(GLib.PRIORITY_LOW, () => {
+            const items = view.getAllItems();
+            while (i < Math.min(48, items.length)) {
+                const item = items[i++];
+                if (item instanceof AppIcon && !item.icon.icon) {
+                    item.icon.ensure_style();
+                    return GLib.SOURCE_CONTINUE;
+                }
+            }
+            idle = 0;
+            if (items.length) {
+                view.disconnectObject(hooks);
+                view = null;
+            }
+            return GLib.SOURCE_REMOVE;
+        });
+    }
 
     function watch(actor, id, preview = false) {
         if (id && actor instanceof St.Icon)
@@ -60,6 +88,11 @@ export function createLocations(icons) {
                 grid(actor);
                 continue;
             }
+            if (!view && actor instanceof AppDisplay) {
+                view = actor;
+                view.connectObject('view-loaded', prepareGrid, hooks);
+                prepareGrid();
+            }
             if (actor instanceof WindowPreview)
                 preview(actor);
             else if (actor instanceof AltTab.AppIcon)
@@ -75,6 +108,9 @@ export function createLocations(icons) {
     }
 
     function clear() {
+        if (idle)
+            GLib.Source.remove(idle);
+        view?.disconnectObject(hooks);
         previews.clear();
         for (const parent of providers)
             parent.disconnectObject(hooks);
@@ -157,7 +193,12 @@ function resize(base, record, size, icons) {
         owner.icon !== base || owner.app !== app || base.iconSize !== actor.icon_size ||
         !icons.canResize(actor, size, app.get_app_info()?.get_icon()))
         return false;
-    base.iconSize = size;
     actor.icon_size = size;
+    // St can retain the previous child's natural size while loading. The
+    // grid measures immediately, so rebuild if St still reports the old size.
+    const pixels = size * St.ThemeContext.get_for_stage(global.stage).scale_factor;
+    if (actor.get_preferred_size().some(value => value !== pixels))
+        return false;
+    base.iconSize = size;
     return true;
 }

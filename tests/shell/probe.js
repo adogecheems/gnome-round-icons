@@ -181,6 +181,20 @@ export default class Probe extends Extension {
         }
         const initial = base.icon;
         const image = initial.get_first_child()?.content;
+        const add = extension._queue.add;
+        let submitted = false;
+        extension._queue.add = function (...args) {
+            if (args[2]?.actor === base.icon)
+                submitted = true;
+            return add.apply(this, args);
+        };
+        try {
+            extension._icons.refresh();
+        } finally {
+            extension._queue.add = add;
+        }
+        if (submitted || base.icon.gicon !== first)
+            throw new Error('Unchanged fixture submitted again or replaced');
         if (canCache)
             await checkCaptureOrder(extension._icons, id, original, first, image);
         base.update();

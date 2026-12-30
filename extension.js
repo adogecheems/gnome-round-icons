@@ -79,10 +79,15 @@ export default class RoundIcons extends Extension {
     }
 
     _artworkChanged(ids) {
-        if (!this._options.diameter && [...ids].some(id => id.startsWith('measure:')))
-            this._reload(true);
-        else
+        if (this._options.diameter || ![...ids].some(id => id.startsWith('measure:'))) {
             this._icons.artworkChanged(ids);
+            return;
+        }
+        // A single calibration source can change without moving the median.
+        this._queue.invalidate(ids);
+        this._icons.invalidatePreviews(entry => ids.has(entry.identity));
+        if (!this._timer)
+            this._reset();
     }
 
     _settingsChanged() {
@@ -93,19 +98,21 @@ export default class RoundIcons extends Extension {
             return;
         }
         this._options = next;
-        this._icons.invalidatePreviews();
         this._icons.refresh(({id}) => {
             const rule = next.overrides[id];
-            return rule !== previous.overrides[id] || (!rule && previous.mode !== next.mode);
+            const old = previous.overrides[id];
+            // Per-app fit and crop force conversion, even for existing circles.
+            return (rule ?? next.mode) !== (old ?? previous.mode) ||
+                (rule !== old && (rule ?? old) !== 'auto');
         });
     }
 
     _reset() {
         this._options = options(this._settings);
         this._size = Math.min(384, Math.max(160, 128 * this._context.scale_factor));
-        this._diameter = this._options.diameter;
-        this._pendingSamples = this._diameter ? 0 : samples.length;
+        this._pendingSamples = this._options.diameter ? 0 : samples.length;
         if (!this._pendingSamples) {
+            this._diameter = this._options.diameter;
             this._icons.refresh();
             return;
         }
@@ -128,7 +135,10 @@ export default class RoundIcons extends Extension {
         if (result)
             this._ratios.push(result);
         if (--this._pendingSamples === 0) {
-            this._diameter = themeDiameter(this._ratios);
+            const diameter = themeDiameter(this._ratios);
+            if (diameter !== this._diameter)
+                this._icons.invalidatePreviews();
+            this._diameter = diameter;
             this._icons.refresh();
         }
     }

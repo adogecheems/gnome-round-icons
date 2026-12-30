@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import {isAppIcon} from './sources.js';
 
-const previewLimit = 128;
+const indexLimit = 128;
 const same = (a, b) => a === b || !!(a && b && a.equal(b));
 
 export class IconBindings {
@@ -38,9 +38,12 @@ export class IconBindings {
         });
         entry.destroy = actor.connect('destroy', () => this.release(actor, false));
 
+        // All locations can reuse a finished decision before the first paint.
+        if (this._reuse(entry))
+            return;
         if (!previews) {
             this._request(entry, original);
-        } else if (!this._reuse(entry)) {
+        } else {
             previews.schedule(actor, () => {
                 if (this.entries.get(actor) === entry && !this._reuse(entry))
                     this._request(entry, entry.original);
@@ -49,11 +52,19 @@ export class IconBindings {
     }
 
     _refresh(entry) {
-        if (!entry.previews?.has(entry.actor))
+        // Detach before requesting. Theme calibration may defer the new
+        // request, and a late completion must not restore the old result.
+        if (entry.target) {
+            this._queue.remove(entry.target.key, entry.target);
+            entry.target = null;
+        }
+        if (!entry.previews?.has(entry.actor) && !this._reuse(entry))
             this._request(entry, entry.original);
     }
 
     refresh(matches = null) {
+        if (matches)
+            this.invalidatePreviews(matches);
         for (const entry of this.entries.values()) {
             if (!matches || matches(entry))
                 this._refresh(entry);
@@ -61,13 +72,10 @@ export class IconBindings {
     }
 
     submit(entry, key = null, request = null) {
-        if (entry.target)
-            this._queue.remove(entry.target.key, entry.target);
         entry.identity = request?.identity;
         if (!request) {
-            entry.target = null;
-            this._display(entry, entry.original);
-            this._remember(entry, false);
+            if (this._display(entry, entry.original))
+                this._remember(entry, true);
             return;
         }
         // A cache hit can deliver synchronously. Each request has its own
@@ -92,7 +100,8 @@ export class IconBindings {
             return false;
         if (!resizing && same(entry.value, value))
             return true;
-        this.textures.cancel(actor);
+        if (entry.value !== original)
+            this.textures.cancel(actor);
         const rounded = value !== original;
         if (rounded && this.textures.supported)
             this._watchSize(entry);
@@ -106,21 +115,31 @@ export class IconBindings {
     _watchSize(entry) {
         if (entry.sizeChanged)
             return;
-        const resize = () => this._display(entry, entry.value, true);
+        const resize = () => {
+            if (entry.value !== entry.original)
+                this._display(entry, entry.value, true);
+        };
         entry.sizeChanged = entry.actor.connect('notify::icon-size', resize);
         entry.scaleChanged = entry.actor.connect('resource-scale-changed', resize);
     }
 
     canResize(actor, size, source) {
-        // A pending PNG can report its previous natural size during layout.
         const entry = this.entries.get(actor);
-        return !!(entry && source && same(entry.original, source) &&
-            same(actor.gicon, entry.displayed) && this.textures.has(actor, entry.value, size));
+        if (!entry || entry.dynamic || entry.target || !same(entry.original, source) ||
+            !same(actor.gicon, entry.displayed))
+            return false;
+        // A completed keep decision leaves sizing entirely to St.Icon.
+        // A pending PNG can still report its previous size during layout.
+        if (entry.value === entry.original) {
+            const saved = this._index.get(entry.id);
+            return saved?.value === null && same(saved.original, source);
+        }
+        return this.textures.has(actor, entry.value, size);
     }
 
     _remember(entry, cacheable) {
         const {id, original, value, identity} = entry;
-        if (entry.dynamic || !this.textures.supported)
+        if (entry.dynamic)
             return;
         const previous = this._index.get(id);
         if (!cacheable) {
@@ -128,43 +147,40 @@ export class IconBindings {
                 this._index.delete(id);
             return;
         }
-        if (previous?.value?.deref() === value && same(previous.original, original))
+        const keep = value === original;
+        if (previous && previous.identity === identity && same(previous.original, original) &&
+            (keep ? !previous.value : previous.value?.deref() === value))
             return;
-        if (!previous && this._index.size >= previewLimit)
+        if (!previous && this._index.size >= indexLimit)
             this._index.delete(this._index.keys().next().value);
         // Keeping an existing circle is a completed decision too.
-        this._index.set(id, {original, identity, value: value === original ? null : new WeakRef(value)});
+        this._index.set(id, {id, original, identity, value: keep ? null : new WeakRef(value)});
     }
 
     _reuse(entry) {
-        const {original, actor} = entry;
         const saved = this._index.get(entry.id);
-        if (entry.dynamic || !saved || !same(original, saved.original) || !same(actor.gicon, original))
+        if (!saved || entry.dynamic || !same(entry.original, saved.original))
             return false;
-        if (!saved.value) {
-            entry.identity = saved.identity;
-            return true;
-        }
-        const value = saved.value.deref();
+        // A new size can use the cached PNG while St loads its own texture.
+        const value = saved.value ? saved.value.deref() : entry.original;
         if (!value)
             return false;
-        const image = this.textures.lookup(actor, value);
-        if (!image)
-            return false;
-        this._watchSize(entry);
         entry.identity = saved.identity;
-        entry.value = value;
-        entry.displayed = image;
-        actor.gicon = image;
-        return true;
+        return this._display(entry, value);
     }
 
-    invalidatePreviews() {
-        this._index.clear();
+    invalidatePreviews(matches = null) {
+        if (!matches) {
+            this._index.clear();
+            return;
+        }
+        for (const [id, saved] of this._index) {
+            if (matches(saved))
+                this._index.delete(id);
+        }
     }
 
     artworkChanged(ids) {
-        this.invalidatePreviews();
         this._queue.invalidate(ids);
         this.refresh(entry => ids.has(entry.identity));
     }
