@@ -27,12 +27,16 @@ export function createLocations(icons) {
     function prepareGrid() {
         if (idle)
             return;
-        let i = 0;
+        // Folders occupy slots but need no application artwork here.
+        let i = 0, remaining = 48;
         idle = GLib.idle_add(GLib.PRIORITY_LOW, () => {
             const items = view.getAllItems();
-            while (i < Math.min(48, items.length)) {
+            while (i < items.length && remaining) {
                 const item = items[i++];
-                if (item instanceof AppIcon && !item.icon.icon) {
+                if (!(item instanceof AppIcon))
+                    continue;
+                remaining--;
+                if (!item.icon.icon) {
                     item.icon.ensure_style();
                     return GLib.SOURCE_CONTINUE;
                 }
@@ -61,7 +65,7 @@ export function createLocations(icons) {
     function provider(owner) {
         const info = owner.provider.appInfo;
         const icon = owner.providerInfo.get_child().get_first_child();
-        if (icon instanceof St.Icon && info.get_icon()?.equal(icons.originalIcon(icon)))
+        if (icon instanceof St.Icon && info.get_icon()?.equal(icon.gicon))
             watch(icon, info.get_id());
     }
 

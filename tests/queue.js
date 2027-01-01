@@ -28,7 +28,7 @@ function fixture(options = {}) {
     const queue = new IconQueue(
         (request, cancel, finish) => tasks.push({request, cancel, finish}),
         (target, result) => results.push([target, result]),
-        {concurrency: 2, ...options});
+        options);
     return {tasks, results, queue};
 }
 
@@ -128,19 +128,26 @@ function fixture(options = {}) {
     queue.dispose();
 }
 
+// A load failure must allow a retry. A broken target must not strand
+// the other subscribers to the same job.
 {
     const results = [];
-    const queue = new IconQueue((request, _cancel, done) => {
+    const queue = new IconQueue(async (request, _cancel, done) => {
         if (request === 'error')
-            throw new Error('simulated synchronous decode failure');
+            throw new Error('simulated decode failure');
         done(request);
-    }, (_target, value, cacheable) => results.push({value, cacheable}));
+    }, (target, value, cacheable) => {
+        if (target === 'destroyed')
+            throw new Error('simulated widget destruction');
+        results.push({value, cacheable});
+    });
     queue.add('app', 'error', 1);
     until(() => results.length === 1);
     check(results[0].value === null && !results[0].cacheable, 'Failure reported as a reusable result');
+    queue.add('app', 'retry', 'destroyed');
     queue.add('app', 'retry', 1);
     until(() => results.length === 2);
-    check(results[1].value === 'retry' && results[1].cacheable, 'Retry was not cached');
+    check(results[1].value === 'retry' && results[1].cacheable, 'Retry did not reach the live target');
     queue.dispose();
 }
 
@@ -202,11 +209,12 @@ for (const action of ['replace', 'invalidate', 'refresh', 'dispose']) {
     load('a', 2);
     load('b', 4);
     load('large', 7);
+    load('large', 7);
     queue.add('a', 'a', 2);
-    check(results.length === 4, 'Oversized result evicted valid icons');
+    check(results.length === 5, 'Oversized result evicted valid icons');
     load('c', 2);
     queue.add('a', 'a', 3);
-    check(results.length === 6, 'Cache hits must update recency');
+    check(results.length === 7, 'Cache hits must update recency');
     load('b', 6);
     load('a', 2);
     queue.dispose();
@@ -236,17 +244,6 @@ for (const action of ['replace', 'invalidate', 'refresh', 'dispose']) {
     tasks[4].finish('fresh');
     check(results.length === 5 && results.slice(3).every(x => x[1] === 'fresh'),
         'Stale result delivered');
-    queue.dispose();
-}
-
-{
-    const results = [];
-    const queue = new IconQueue(async () => {
-        throw new Error('simulated async decode failure');
-    }, (_target, value) => results.push(value));
-    queue.add('a', null, 1);
-    until(() => results.length === 1);
-    check(results[0] === null, 'Async error did not restore the original icon');
     queue.dispose();
 }
 

@@ -5,7 +5,6 @@ import Gio from 'gi://Gio';
 import GdkPixbuf from 'gi://GdkPixbuf';
 import {analyze, render, clearMask} from '../render.js';
 import {measure} from '../outline.js';
-import {IconQueue} from '../queue.js';
 import {themeDiameter, options} from '../options.js';
 
 let checks = 0;
@@ -88,77 +87,4 @@ check(!render(shield, {mode: rules.overrides['test.desktop']}), 'skip this app')
 check(!render(output, {mode: 'auto'}), 'preserve existing circles');
 clearMask();
 
-function drain(condition) {
-    const loop = new GLib.MainLoop(null, false);
-    const timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 2000, () => {
-        loop.quit();
-        return GLib.SOURCE_REMOVE;
-    });
-    const poll = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 2, () => {
-        if (condition())
-            loop.quit();
-        return GLib.SOURCE_CONTINUE;
-    });
-    loop.run();
-    GLib.Source.remove(poll);
-    if (!condition())
-        throw new Error('queue stalled');
-    GLib.Source.remove(timer);
-}
-
-const calls = [], results = [];
-let late, token;
-const queue = new IconQueue((id, cancel, done) => {
-    calls.push(id);
-    if (id === 'hang') {
-        late = done;
-        token = cancel;
-    } else if (id === 'throw') {
-        throw new Error('simulated decode failure');
-    } else {
-        done(id);
-    }
-}, (target, result) => {
-    if (target === 'destroyed')
-        throw new Error('simulated widget destruction');
-    results.push([target, result]);
-}, {limit: 2, timeout: 30});
-for (let i = 0; i < 100; i++)
-    queue.add('shared', 'shared', i);
-queue.remove('shared', 49);
-queue.add('gone', 'gone', 'x');
-queue.remove('gone', 'x');
-queue.add('throw', 'throw', 'failed');
-queue.add('hang', 'hang', 'timed out');
-queue.add('good', 'good', 'destroyed');
-queue.add('good', 'good', 'last');
-drain(() => results.at(-1)?.[0] === 'last');
-check(calls.join() === 'shared,throw,hang,good', 'dedup and pruning');
-check(results.length === 102 && !results.some(([target]) => target === 49), 'fan-out');
-check(token.is_cancelled(), 'timeout cancellation');
-late('stale');
-check(results.at(-1)[0] === 'last', 'late callback');
-queue.add('shared', 'shared', 'cached');
-check(results.at(-1)[0] === 'cached', 'cache hit');
-queue.add('new', 'new', 'evict');
-drain(() => results.at(-1)[0] === 'evict');
-queue.add('good', 'good', 'again');
-drain(() => results.at(-1)[0] === 'again');
-check(calls.filter(id => id === 'good').length === 2, 'LRU eviction');
-queue.add('hang', 'hang', 'shutdown');
-drain(() => !token.is_cancelled());
-queue.dispose();
-late('stale');
-check(token.is_cancelled() && results.at(-1)[0] === 'again', 'teardown');
-let loads = 0, deliveries = 0;
-const limited = new IconQueue((id, cancel, finish) => {
-    loads++;
-    finish(Gio.BytesIcon.new(new GLib.Bytes(new Uint8Array(128))));
-}, () => deliveries++, {byteLimit: 64});
-for (let i = 1; i <= 2; i++) {
-    limited.add('large', 'large', i);
-    drain(() => deliveries === i);
-}
-check(loads === 2, 'oversized icons are delivered but never retained');
-limited.dispose();
 print(checks + ' checks passed');

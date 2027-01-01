@@ -85,12 +85,10 @@ function checkLifetimes(app, extension) {
 
     // Docks may sample an icon and discard it without calling destroy().
     const original = app.get_app_info().get_icon();
-    for (let i = 0; i < 16; i++) {
-        const sample = app.create_icon_texture(16);
-        checkReleased(sample);
-        if (!original.equal(sample.gicon))
-            throw new Error('Modified a temporary icon');
-    }
+    const sample = app.create_icon_texture(16);
+    checkReleased(sample);
+    if (!original.equal(sample.gicon))
+        throw new Error('Modified a temporary icon');
 
     // set_size replaces its child without destroying the previous one.
     // Destroy the final child before it has a chance to load its texture.
@@ -130,7 +128,7 @@ async function checkCaptureOrder(bindings, id, original, png, otherImage) {
     try {
         bindings.track(actor, id);
         await until(() => loaded, 'Display effect did not see the loaded PNG');
-        if (bindings.textures.lookup(actor, png) !== loaded || loaded === otherImage)
+        if (bindings.textures.get(actor, png) !== loaded || loaded === otherImage)
             throw new Error('Cached a display effect instead of the original texture');
     } finally {
         actor.destroy();

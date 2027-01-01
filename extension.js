@@ -18,8 +18,7 @@ export default class RoundIcons extends Extension {
         this._settings = this.getSettings();
         this._context = St.ThemeContext.get_for_stage(global.stage);
         this._artwork = new Artwork(this.uuid, ids => this._artworkChanged(ids));
-        this._queue = new IconQueue(this._artwork.load.bind(this._artwork),
-            this._deliver.bind(this), {concurrency: 2});
+        this._queue = new IconQueue(this._artwork.load.bind(this._artwork), this._deliver.bind(this));
         this._icons = new IconBindings(this._queue, new Textures(), this._request.bind(this));
         this._settings.connectObject('changed', this._settingsChanged.bind(this), this);
         const reload = () => this._reload(true);
@@ -143,9 +142,10 @@ export default class RoundIcons extends Extension {
         }
     }
 
-    _request(entry, icon) {
+    _request(entry) {
         if (this._timer || this._pendingSamples)
             return;
+        const icon = entry.original;
         const identity = iconKey(icon);
         const rule = this._options.overrides[entry.id];
         const mode = rule ?? this._options.mode;

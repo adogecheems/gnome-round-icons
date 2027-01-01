@@ -13,10 +13,6 @@ export class IconBindings {
         this._index = new Map();
     }
 
-    originalIcon(actor) {
-        return this.entries.get(actor)?.original ?? actor.gicon;
-    }
-
     track(actor, id, previews) {
         if (this.entries.has(actor))
             return;
@@ -41,14 +37,10 @@ export class IconBindings {
         // All locations can reuse a finished decision before the first paint.
         if (this._reuse(entry))
             return;
-        if (!previews) {
-            this._request(entry, original);
-        } else {
-            previews.schedule(actor, () => {
-                if (this.entries.get(actor) === entry && !this._reuse(entry))
-                    this._request(entry, entry.original);
-            });
-        }
+        if (previews)
+            previews.schedule(actor, () => this._refresh(entry));
+        else
+            this._request(entry);
     }
 
     _refresh(entry) {
@@ -59,7 +51,7 @@ export class IconBindings {
             entry.target = null;
         }
         if (!entry.previews?.has(entry.actor) && !this._reuse(entry))
-            this._request(entry, entry.original);
+            this._request(entry);
     }
 
     refresh(matches = null) {
@@ -74,8 +66,7 @@ export class IconBindings {
     submit(entry, key = null, request = null) {
         entry.identity = request?.identity;
         if (!request) {
-            if (this._display(entry, entry.original))
-                this._remember(entry, true);
+            this._apply(entry, entry.original, true);
             return;
         }
         // A cache hit can deliver synchronously. Each request has its own
@@ -89,8 +80,7 @@ export class IconBindings {
         if (entry?.target !== target)
             return;
         entry.target = null;
-        if (this._display(entry, result ?? entry.original) && this.entries.get(target.actor) === entry)
-            this._remember(entry, cacheable);
+        this._apply(entry, result ?? entry.original, cacheable);
     }
 
     _display(entry, value, resizing = false) {
@@ -137,10 +127,10 @@ export class IconBindings {
         return this.textures.has(actor, entry.value, size);
     }
 
-    _remember(entry, cacheable) {
-        const {id, original, value, identity} = entry;
-        if (entry.dynamic)
+    _apply(entry, result, cacheable) {
+        if (!this._display(entry, result) || entry.dynamic || this.entries.get(entry.actor) !== entry)
             return;
+        const {id, original, value, identity} = entry;
         const previous = this._index.get(id);
         if (!cacheable) {
             if (previous && same(original, previous.original))
@@ -166,7 +156,7 @@ export class IconBindings {
         if (!value)
             return false;
         entry.identity = saved.identity;
-        return this._display(entry, value);
+        return value === entry.value || this._display(entry, value);
     }
 
     invalidatePreviews(matches = null) {

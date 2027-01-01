@@ -28,24 +28,18 @@ export class Textures {
         return this._entries.get(png)?.has(this._key(actor, size)) ?? false;
     }
 
-    lookup(actor, png, key = this._key(actor)) {
-        const entry = this._entries.get(png)?.get(key);
-        if (!entry)
-            return null;
-        this._lru.delete(entry);
-        this._lru.add(entry);
-        return entry.image;
-    }
-
     get(actor, png) {
         const key = this._key(actor);
         if (!key)
             return png;
-        const image = this.lookup(actor, png, key);
-        if (image)
-            return image;
-        this._capture(actor, png, key);
-        return png;
+        const entry = this._entries.get(png)?.get(key);
+        if (!entry) {
+            this._capture(actor, png, key);
+            return png;
+        }
+        this._lru.delete(entry);
+        this._lru.add(entry);
+        return entry.image;
     }
 
     _capture(actor, png, key) {

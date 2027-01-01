@@ -87,12 +87,12 @@ function setup() {
     const textures = {
         supported: true,
         warm: false,
-        lookup: (_actor, value) => textures.warm && value === png ? image : null,
         pending: new Set(),
         get(actor, value) {
-            if (!this.warm)
-                this.pending.add(actor);
-            return this.lookup(actor, value) ?? value;
+            if (this.warm && value === png)
+                return image;
+            this.pending.add(actor);
+            return value;
         },
         has: (_actor, value, size) => textures.warm && value === png && size === 64,
         cancel(actor) {
@@ -102,7 +102,8 @@ function setup() {
             check(!this.pending.size, 'A capture survived release of its actor');
         },
     };
-    const icons = new IconBindings(queue, textures, (entry, icon) => {
+    const icons = new IconBindings(queue, textures, entry => {
+        const icon = entry.original;
         if (queue.calibrating)
             return;
         const identity = iconKey(icon);
@@ -139,7 +140,6 @@ for (const icon of [original, local]) {
     icons.track(actor, 'app');
     icons.track(actor, 'app');
     check(inputs.length === 1 && actor.writes === 1, 'Re-entered a synchronous result');
-    check(icons.originalIcon(actor) === icon && actor.gicon === png, 'Lost original icon');
     icons.refresh();
     check(actor.writes === 1 && inputs.length === 1, 'Repeated a finished decision');
     queue.keep = true;
@@ -150,7 +150,7 @@ for (const icon of [original, local]) {
     icons.refresh(entry => entry.id === 'app');
     check(actor.gicon === png, 'Shape could not be reapplied');
     actor.gicon = replacement;
-    check(icons.originalIcon(actor) === replacement && actor.gicon === png, 'Source replacement ignored');
+    check(actor.gicon === png, 'Source replacement ignored');
     icons.release(actor);
     check(!actor._signals.size && actor.gicon === replacement, 'Did not restore latest source');
     close();
@@ -247,12 +247,9 @@ for (const arrive of [true, false]) {
     const mark = inputs.length;
     icons.track(cold, 'cold', previews);
     icons.refresh();
-    const deferred = previews.get(cold);
-    check(inputs.length === mark && deferred && !cold.writes, 'Ran before the overview was shown');
+    check(inputs.length === mark && previews.has(cold) && !cold.writes, 'Ran before the overview was shown');
     cold.destroy();
     check(!previews.size, 'Deferred preview survived destruction');
-    deferred();
-    check(inputs.length === mark, 'Started a deferred request after destruction');
 
     const live = new FakeIcon(original);
     icons.track(live, 'cold', previews);

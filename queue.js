@@ -3,17 +3,17 @@ import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import {ByteCache} from './cache.js';
 
+const maxConcurrent = 2;
+
 // Overlap native I/O but start at most one job per idle dispatch. A job is
 // shared by all actors with the same input and rendering options. Only
 // completed results enter the bounded cache, never their actor references.
 export class IconQueue {
-    constructor(load, apply, {limit = 256, timeout = 4000, byteLimit = 12 * 1024 * 1024,
-        concurrency = 1} = {}) {
+    constructor(load, apply, {timeout = 4000, byteLimit = 12 * 1024 * 1024} = {}) {
         this._load = load;
         this._apply = apply;
         this._timeout = timeout;
-        this._concurrency = concurrency;
-        this._results = new ByteCache(limit, byteLimit);
+        this._results = new ByteCache(256, byteLimit);
         this._jobs = new Map();
         this._delivering = new Set();
         this._orphans = new Set();
@@ -73,7 +73,7 @@ export class IconQueue {
 
     _hasWork() {
         return this._orphans.size > 0 ||
-            (this._active < this._concurrency && this._jobs.size > this._active);
+            (this._active < maxConcurrent && this._jobs.size > this._active);
     }
 
     _schedule() {
@@ -82,7 +82,7 @@ export class IconQueue {
         const source = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
             if (this._orphans.size)
                 this._cancelJobs(this._orphans);
-            if (this._idle === source && this._active < this._concurrency) {
+            if (this._idle === source && this._active < maxConcurrent) {
                 for (const job of this._jobs.values()) {
                     if (!job.cancel) {
                         this._start(job);

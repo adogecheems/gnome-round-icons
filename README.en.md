@@ -73,7 +73,7 @@ The extension measures the outline on a thumbnail capped at 80 pixels on its lon
 
 Matching requests share a task, with up to two loads in progress. PNG encoding runs in the background. Theme or scale changes cancel obsolete work. A task that exceeds four seconds falls back to the original icon. The extension detects changes to app artwork and restores the latest source when disabled.
 
-- **App grid** prepares up to 48 entries during idle time. It skips icons that GNOME has already created. The extension remembers which icons to leave alone and reuses that decision across locations while the source and settings match.
+- **App grid** prepares icons for up to 48 apps during idle time. Folders do not count toward this limit. Icons that GNOME already created are left in place. The extension remembers which icons to leave alone and reuses that decision across locations while the source and settings match.
 - **Window previews** use a matching texture immediately when you open the overview. When no matching result is available, GNOME may show the original icon until the transition ends. Closing the preview cancels deferred work.
 - **Display** uses the native GNOME icon. On supported Shell versions, a separate cache keeps up to 256 textures with a 16 MiB pixel budget. Standard grid icons can resize in place when they keep the original artwork or have a matching texture. If the widget still reports the old size, GNOME recreates it at the requested size. Changing the icon theme or disabling the extension clears this cache.
 - **Memory** holds up to 256 results and 12 MiB of encoded PNG data. A separate cache of up to 128 decoded sources and 16 MiB of pixels allows reuse across modes and diameters.
